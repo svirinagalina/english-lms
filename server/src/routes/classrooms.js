@@ -367,17 +367,32 @@ const boardSchema = z.object({ title: z.string().min(1).max(200) })
 classroomsRouter.post('/:id/boards', requireRole('OWNER', 'TEACHER'), async (req, res) => {
   const classroom = await accessibleClassroom(req.user, req.params.id)
   if (!classroom) return res.status(404).json({ error: 'Classroom not found' })
-  // A student's board comes from the teacher's own shelf via Assign, never
-  // created directly here.
-  if (classroom.student) return res.status(400).json({ error: 'Create the board in My boards and assign it here' })
-
   const parsed = boardSchema.safeParse(req.body)
-  const title = parsed.success ? parsed.data.title : `Board ${new Date().toLocaleDateString()}`
+  const fallback = classroom.student ? `${classroom.student.name} — lessons` : `Board ${new Date().toLocaleDateString()}`
+  const title = parsed.success ? parsed.data.title : fallback
+  const select = { id: true, title: true, createdAt: true, updatedAt: true }
 
-  const board = await prisma.board.create({
-    data: { classroomId: classroom.id, title },
-    select: { id: true, title: true, createdAt: true, updatedAt: true }
+  if (!classroom.student) {
+    const board = await prisma.board.create({ data: { classroomId: classroom.id, title }, select })
+    return res.status(201).json({ board })
+  }
+
+  // A student's first board can be made right in their cabinet (Galina,
+  // 2026-11-28: a newly added student had no board and no way to get one
+  // from their page). Further boards still come from My boards via Assign.
+  // The lock is the one carryStudentOver takes, so a double click or a
+  // teacher change at the same moment cannot leave two first boards.
+  const linked = await prisma.teacherStudent.findFirst({ where: { teacherId: classroom.teacherId, studentId: classroom.student.id }, select: { id: true } })
+  if (!linked) return res.status(400).json({ error: 'This student has moved to another teacher' })
+  const board = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${classroom.id}))`
+    const existing = await tx.board.count({
+      where: { scratch: false, OR: [{ classroomId: classroom.id }, { sharedWith: { some: { id: classroom.id } } }] }
+    })
+    if (existing) return null
+    return tx.board.create({ data: { classroomId: classroom.id, title }, select })
   })
+  if (!board) return res.status(400).json({ error: 'This student already has a board. Add more with Assign in My boards' })
 
   res.status(201).json({ board })
 })

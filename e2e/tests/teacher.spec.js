@@ -67,3 +67,27 @@ test("a picture the teacher put on the board opens for the student, not for a st
     await stranger.close()
   }
 })
+
+// A newly added student had no board and no way to get one from their cabinet
+// (Galina, 2026-11-28): the first board is now made right there.
+test('a teacher makes the first board for a student they just added', async ({ page }) => {
+  await signIn(page, 'teacher')
+  const added = await page.request.post('/api/users/offline-students', { data: { name: 'Board Newcomer' } })
+  expect(added.status()).toBe(201)
+  const { classroomId, student } = await added.json()
+  try {
+    await page.goto(`/classroom/${classroomId}`)
+    await expect(page.getByText('No board yet — create one above.')).toBeVisible()
+    await page.getByRole('button', { name: 'New board' }).click()
+    // The board opens at once, titled after the student.
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect.poll(async () => (await prisma.board.findMany({ where: { classroomId }, select: { title: true } })).map((b) => b.title))
+      .toEqual(['Board Newcomer — lessons'])
+    // Back in the cabinet the form is gone: more boards come through Assign.
+    await page.goto(`/classroom/${classroomId}`)
+    await expect(page.getByText('Board Newcomer — lessons')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New board' })).toHaveCount(0)
+  } finally {
+    await prisma.user.delete({ where: { id: student.id } }).catch(() => {})
+  }
+})

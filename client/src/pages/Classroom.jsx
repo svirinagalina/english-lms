@@ -238,7 +238,8 @@ export default function Classroom() {
   const addBoard = async (event) => {
     event.preventDefault()
     try {
-      const { board } = await api.createBoard(id, title || `Board ${new Date().toLocaleDateString()}`)
+      const fallback = classroom.isTestRoom ? `Board ${new Date().toLocaleDateString()}` : `${classroom.student.name} — lessons`
+      const { board } = await api.createBoard(id, title.trim() || fallback)
       setTitle('')
       await refresh()
       setOpenBoardId(board.id)
@@ -296,6 +297,10 @@ export default function Classroom() {
   if (!classroom) return <div className="centered">Loading…</div>
 
   const isPersonal = classroom.isTestRoom
+  // My boards: any number. A student's cabinet: the first board only, the
+  // rest come through Assign (the server enforces the same).
+  const canMakeBoard = (user.role === 'OWNER' || user.role === 'TEACHER') && !classroom.former &&
+    (isPersonal || classroom.boards.length === 0)
   const partner = isPersonal
     ? 'My boards'
     : user.role === 'STUDENT' ? classroom.teacher.name : classroom.student.name
@@ -456,10 +461,10 @@ export default function Classroom() {
               : 'The student\'s boards (a personal one, group ones…): add more with Assign in My boards. Open any time, not just during a call.'}
         </p>
 
-        {isStaff && isPersonal && (
+        {canMakeBoard && (
           <form className="inline-form" onSubmit={addBoard}>
             <input
-              placeholder="Board title, e.g. Present Perfect — 14 Sep"
+              placeholder={isPersonal ? 'Board title, e.g. Present Perfect — 14 Sep' : `Board title, e.g. ${classroom.student.name} — lessons`}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
@@ -467,7 +472,13 @@ export default function Classroom() {
           </form>
         )}
 
-        {classroom.boards.length === 0 && <p className="muted">{isPersonal ? 'No boards yet — create one above.' : 'No board yet — it appears the first time the cabinet is opened.'}</p>}
+        {classroom.boards.length === 0 && (
+          <p className="muted">
+            {canMakeBoard
+              ? 'No board yet — create one above.'
+              : user.role === 'STUDENT' ? 'No board yet — your teacher will add one.' : 'No board yet.'}
+          </p>
+        )}
 
         <div className="list">
           {classroom.boards.map((board) => (
