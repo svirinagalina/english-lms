@@ -69,3 +69,29 @@ test("a student erases the teacher's text and Ctrl+Z brings it back", async ({ p
     await prisma.$disconnect()
   }
 })
+
+// «I have paid» that nobody confirmed hid the button for good (Igor, 2026-11-26):
+// the thank-you stands in its place for three days, and a new payment can be reported any time.
+test('the «I have paid» button comes back after an old, unconfirmed report', async ({ page }) => {
+  const { prisma } = await import('../../server/test/helpers.js')
+  const id = seed.people.student.id
+  const before = await prisma.user.findUnique({ where: { id }, select: { lessonsPaid: true, paymentReportedAt: true } })
+  const day = 24 * 60 * 60 * 1000
+  try {
+    await prisma.user.update({ where: { id }, data: { lessonsPaid: before.lessonsPaid ?? 5, paymentReportedAt: new Date(Date.now() - 10 * day) } })
+    await signIn(page, 'student')
+    await page.goto('/billing')
+    await expect(page.getByRole('button', { name: 'I have paid' })).toBeVisible()
+    await expect(page.getByText(/Payment reported on/)).toHaveCount(0)
+
+    await prisma.user.update({ where: { id }, data: { paymentReportedAt: new Date(Date.now() - 60 * 60 * 1000) } })
+    await page.reload()
+    await expect(page.getByText(/Payment reported on/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'I have paid' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Report another payment' }).click()
+    await expect(page.getByRole('button', { name: 'I have paid' })).toBeVisible()
+  } finally {
+    await prisma.user.update({ where: { id }, data: before })
+    await prisma.$disconnect()
+  }
+})

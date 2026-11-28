@@ -6,6 +6,9 @@ import { PackageBadge } from './PackageBadge'
 import { parseDetails, formatCard, detailsAsText } from '../utils/paymentDetails'
 import { OFFER, formatRub, discountDeadline } from '../offer'
 
+// How long "Thank you, payment reported" stands in place of the button.
+const REPORT_SHOWN_MS = 3 * 24 * 60 * 60 * 1000
+
 const formatPrice = (amount, currency) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount / 100)
 
@@ -24,6 +27,7 @@ export default function StudentPayment({ lessonsOnly = false }) {
   const [lessons, setLessons] = useState('')
   const [reporting, setReporting] = useState(false)
   const [reported, setReported] = useState(null)
+  const [reportAgain, setReportAgain] = useState(false)
   const [eur, setEur] = useState(null) // { rate, date }
   const [paying, setPaying] = useState('')
   const [payError, setPayError] = useState('')
@@ -126,6 +130,7 @@ export default function StudentPayment({ lessonsOnly = false }) {
     try {
       const { reportedAt } = await api.reportPayment(extra, needsEmail ? payEmail.trim() : undefined, extra ? undefined : count)
       setReported(reportedAt)
+      setReportAgain(false)
       setLessons('')
     } catch (err) {
       setReportError(err.message)
@@ -137,6 +142,10 @@ export default function StudentPayment({ lessonsOnly = false }) {
   const deadline = trial ? discountDeadline(trial.publishedAt) : null
   // Paid once already: the same block is for renewing, at the full price.
   const renewal = Boolean(trial?.purchased)
+  // The thank-you replaces the button only for a few days: a report nobody
+  // confirmed must not hide the button for good, and a student who pays
+  // again can always report it.
+  const showThanks = Boolean(reported) && !reportAgain && Date.now() - new Date(reported).getTime() < REPORT_SHOWN_MS
 
   return (
     <section>
@@ -144,11 +153,15 @@ export default function StudentPayment({ lessonsOnly = false }) {
 
       {/* First thing on the page: after paying, one press tells the school. */}
       <div className="paid-report notice">
-        {reported ? (
+        {showThanks ? (
           <p className="muted">
             {needsEmail
               ? `Спасибо! Вы сообщили об оплате ${new Date(reported).toLocaleString()}. Как только она придёт, на почту придёт приглашение на платформу.`
               : `Thank you! Payment reported on ${new Date(reported).toLocaleString()}. Your lessons will be added once it arrives.`}
+            {' '}
+            <button className="link-button" onClick={() => setReportAgain(true)}>
+              {needsEmail ? 'Сообщить о другой оплате' : 'Report another payment'}
+            </button>
           </p>
         ) : (
           <>
