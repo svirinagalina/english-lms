@@ -91,3 +91,25 @@ test('a teacher makes the first board for a student they just added', async ({ p
     await prisma.user.delete({ where: { id: student.id } }).catch(() => {})
   }
 })
+
+// Galina looked for it on the student's page in People, not in the cabinet.
+test('the owner makes a new student\'s first board from their page in People', async ({ page }) => {
+  await signIn(page, 'owner')
+  const added = await page.request.post('/api/users/offline-students', { data: { name: 'People Newcomer', teacherId: seed.people.teacher.id } })
+  expect(added.status()).toBe(201)
+  const { classroomId, student } = await added.json()
+  try {
+    await page.goto(`/people/${student.id}/activity`)
+    await page.getByRole('button', { name: 'New board' }).click()
+    await expect(page).toHaveURL(new RegExp(`/classroom/${classroomId}\\?board=`))
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect.poll(async () => (await prisma.board.findMany({ where: { classroomId }, select: { title: true } })).map((b) => b.title))
+      .toEqual(['People Newcomer — lessons'])
+    // With a board, the page offers Board instead.
+    await page.goto(`/people/${student.id}/activity`)
+    await expect(page.getByRole('link', { name: 'Board', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New board' })).toHaveCount(0)
+  } finally {
+    await prisma.user.delete({ where: { id: student.id } }).catch(() => {})
+  }
+})

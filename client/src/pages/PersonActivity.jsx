@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import Nav from '../components/Nav'
 import Panel from '../components/Panel'
@@ -26,9 +26,27 @@ export default function PersonActivity() {
   const back = me?.role === 'OWNER' || me?.role === 'PARTNER' ? '/people' : '/classroom'
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const [boardError, setBoardError] = useState('')
+  const [makingBoard, setMakingBoard] = useState(false)
+  const navigate = useNavigate()
   const load = () => api.activityPerson(id).then(setData).catch((err) => setError(err.message))
   useEffect(() => { load() }, [id])
   const isOwner = me?.role === 'OWNER'
+  // A student with no board yet: their first one is made right here, as in
+  // their cabinet (Galina, 2026-11-28, looking for it on this page).
+  const canMakeBoard = me?.role === 'OWNER' || me?.role === 'TEACHER'
+  const makeBoard = async (classroomId, name) => {
+    if (makingBoard) return
+    setMakingBoard(true)
+    setBoardError('')
+    try {
+      const { board } = await api.createBoard(classroomId, `${name} — lessons`)
+      navigate(`/classroom/${classroomId}?board=${board.id}`)
+    } catch (err) {
+      setBoardError(err.message)
+      setMakingBoard(false)
+    }
+  }
 
   if (error) return <div className="page"><Nav title="Activity" back={back} /><div className="error">{error}</div></div>
   if (!data) return <div className="centered">Loading…</div>
@@ -86,10 +104,18 @@ export default function PersonActivity() {
           {lessons.classrooms.filter((c) => c.board).map((c) => (
             <Link key={`b${c.id}`} className="button-link" style={{ marginTop: 0 }} to={`/classroom/${c.id}?board=${c.board.id}`} title={c.board.title}>Board{lessons.classrooms.length > 1 && c.teacher ? ` · ${c.teacher}` : ''}</Link>
           ))}
+          {canMakeBoard && user.role === 'STUDENT' && lessons.classrooms.filter((c) => c.current && !c.board).map((c) => (
+            <button key={`n${c.id}`} style={{ marginTop: 0 }} disabled={makingBoard} onClick={() => makeBoard(c.id, user.name)}
+              title="This student has no board yet: make one in their cabinet">
+              {makingBoard ? 'Creating…' : 'New board'}{lessons.classrooms.length > 1 && c.teacher ? ` · ${c.teacher}` : ''}
+            </button>
+          ))}
           {user.role === 'STUDENT' && <Link className="button-link ghost" style={{ marginTop: 0 }} to={`/progress/${user.id}`}>Progress</Link>}
           {user.role !== 'STUDENT' && (me?.role === 'OWNER' || me?.role === 'PARTNER') && <Link className="button-link ghost" style={{ marginTop: 0 }} to={`/people/teachers/${user.id}`}>Lessons by month</Link>}
         </div>
       </div>
+
+      {boardError && <div className="error">{boardError}</div>}
 
       {billing && <StudentSettings key={user.name} studentId={user.id} onChanged={load} />}
 
