@@ -77,6 +77,21 @@ test('the package used up: the teacher hears it once; an owner who teaches gets 
   assert.equal(to('teacher').filter((m) => /Пакет закончился/.test(m.text)).length, 1)
 })
 
+// The daily clean-up of the once-only log forgot «Пакет закончился» after 30
+// days, and the bot said it again (Milana, 2026-11-26).
+test('a month later the clean-up keeps «Пакет закончился»: no second message', async () => {
+  const { forgetOldSent } = await import('../src/push.js')
+  const monthAgo = new Date(Date.now() - 31 * 24 * 3600_000)
+  await prisma.pushSent.create({ data: { key: 'tg:lessonrep:old-session' } })
+  await prisma.pushSent.updateMany({ data: { createdAt: monthAgo } })
+  await forgetOldSent()
+  assert.equal(await prisma.pushSent.count({ where: { key: 'tg:lessonrep:old-session' } }), 0, 'an ordinary old key goes')
+  assert.ok(await prisma.pushSent.count({ where: { key: { startsWith: 'tg:pkgend:' } } }) > 0, 'the package notice stays')
+  await runBotOnce()
+  assert.equal(to('teacher').filter((m) => /Пакет закончился/.test(m.text)).length, 1)
+  assert.equal(to('owner').filter((m) => /Пакет закончился/.test(m.text)).length, 1)
+})
+
 test('lessons added to a brand-new student before the bot ever looked are announced', async () => {
   sent.length = 0
   // Made after the bot was connected (its "since" is now in this process).

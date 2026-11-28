@@ -254,8 +254,19 @@ async function sendReminders() {
   }
 }
 
+// The once-only log only needs to cover the last few weeks — except the bot's
+// notices about a state that can last for months: a package used up, a debt,
+// the one-time hint to teachers. Forgetting those sent them again a month
+// later (Milana's «Пакет закончился» of 26 October came back on 26 November).
+const KEPT_FOR_GOOD = ['tg:pkgend:', 'tg:debt:', 'tg:heldhint:']
+export const forgetOldSent = (now = Date.now()) => prisma.pushSent.deleteMany({
+  where: {
+    createdAt: { lt: new Date(now - 30 * 24 * 60 * 60 * 1000) },
+    NOT: KEPT_FOR_GOOD.map((prefix) => ({ key: { startsWith: prefix } }))
+  }
+})
+
 export function startPushJobs() {
   setInterval(() => quietly(sendReminders()), 60 * 1000)
-  // The once-only log only needs to cover the last few weeks.
-  setInterval(() => quietly(prisma.pushSent.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } } })), 24 * 60 * 60 * 1000)
+  setInterval(() => quietly(forgetOldSent()), 24 * 60 * 60 * 1000)
 }
