@@ -223,3 +223,56 @@
   color: #1c1c1c;
   white-space: nowrap;
 }
+
+/* AI feedback beside the page — staff only (WritingFeedback.jsx). */
+.writing-ai {
+  flex: 0 0 320px;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 18px 16px 40px;
+  background: #f8fafc;
+  border-left: 1px solid #d1d5db;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1f2937;
+}
+.writing-ai .muted { color: #6b7280; }
+.writing-ai-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+.writing-ai-head .muted { font-size: 12px; }
+.writing-ai-close { all: unset; cursor: pointer; margin-left: auto; padding: 0 4px; font-size: 18px; line-height: 1; color: #6b7280; }
+.writing-ai-close:hover { color: #111827; }
+.writing-ai-tasks { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.writing-ai-tasks button {
+  font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 999px; cursor: pointer;
+  border: 1px solid #cbd5e1; background: #fff; color: #1f2937;
+}
+.writing-ai-tasks button.on { background: #0f3731; border-color: #0f3731; color: #fff; }
+.writing-ai-tasks button:disabled { cursor: default; opacity: 0.75; }
+.writing-ai-status { font-size: 12px; margin-bottom: 10px; }
+.writing-ai-error { color: #b91c1c; }
+.writing-ai-retry { all: unset; cursor: pointer; color: #0f3731; text-decoration: underline; }
+.writing-ai-result.dim { opacity: 0.6; }
+.writing-ai-score { font-size: 15px; margin-bottom: 8px; }
+.writing-ai-score strong { font-size: 30px; line-height: 1; color: #0f3731; }
+.writing-ai-criteria { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.writing-ai-criteria li { display: flex; gap: 8px; align-items: baseline; }
+.writing-ai-crit { flex: 0 0 52px; font-size: 12px; color: #374151; white-space: nowrap; }
+.writing-ai-crit strong { font-size: 14px; color: #0f3731; }
+.writing-ai-summary { margin: 0 0 12px; }
+.writing-ai h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; }
+.writing-ai-mistakes, .writing-ai-improve { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.writing-ai-mistakes button { all: unset; cursor: pointer; display: block; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; }
+.writing-ai-mistakes button:hover, .writing-ai-mistakes button:focus-visible { background: rgba(15, 55, 49, 0.08); }
+.writing-ai-quote { color: #b91c1c; text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, 0.6); }
+.writing-ai-fix { color: #15803d; font-weight: 600; }
+.writing-ai-why, .writing-ai-example { display: block; font-size: 13px; color: #4b5563; margin-top: 2px; }
+.writing-ai-example { font-style: italic; }
+/* Writing in a call has less room than the page: there the panel and the
+   contents get narrower; on a phone-size screen the panel goes under the text. */
+.writing-body:has(> .writing-ai) { container-type: inline-size; }
+@container (max-width: 1100px) {
+  .writing-ai { flex-basis: 270px; }
+  .writing-outline { flex-basis: 150px; }
+}
+@media (max-width: 900px) {
+  .writing-ai { flex: 0 0 auto; max-height: 45vh; border-left: none; border-top: 1px solid #d1d5db; }
+}

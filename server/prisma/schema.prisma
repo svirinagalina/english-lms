@@ -584,6 +584,17 @@ model DocTabName {
   title String
 }
 
+// The AI's last analysis of a Writing document or one of its tabs (key as in
+// docStore.js), for staff only: the exam it is checked against, and a hash of
+// the text it was made for, so an unchanged text is never sent again.
+model WritingFeedback {
+  key       String   @id
+  task      String
+  textHash  String   @default("")
+  result    Json?
+  updatedAt DateTime @updatedAt
+}
+
 model Board {
   id        String   @id @default(cuid())
   title     String   @default("Untitled")

@@ -49,6 +49,7 @@ export async function deleteTab(base, tabId) {
   const { count } = await prisma.docTab.deleteMany({ where: { id: tabId, key: base } })
   dropDocument(base + TAB_SEPARATOR + tabId)
   await prisma.docTabName.deleteMany({ where: { key: base + TAB_SEPARATOR + tabId } })
+  await prisma.writingFeedback.deleteMany({ where: { key: base + TAB_SEPARATOR + tabId } })
   return count > 0
 }
 
@@ -69,6 +70,7 @@ export async function deleteTabsOf(base) {
   for (const { id } of await listTabs(base)) dropDocument(base + TAB_SEPARATOR + id)
   await prisma.docTab.deleteMany({ where: { key: base } })
   await prisma.docTabName.deleteMany({ where: { OR: [{ key: base }, { key: { startsWith: base + TAB_SEPARATOR } }] } })
+  await prisma.writingFeedback.deleteMany({ where: { OR: [{ key: base }, { key: { startsWith: base + TAB_SEPARATOR } }] } })
 }
 
 export async function loadDocument(classroomId) {

@@ -42,6 +42,7 @@ import { boardMediaRouter } from './routes/boardMedia.js'
 import { personalRouter } from './routes/personal.js'
 import { coursesRouter } from './routes/courses.js'
 import { toeflRouter } from './routes/toefl.js'
+import { writingFeedbackRouter } from './routes/writingFeedback.js'
 import { speakingRouter } from './routes/speaking.js'
 import { pushRouter } from './routes/push.js'
 import { sleepStoriesRouter } from './routes/sleepStories.js'
@@ -141,6 +142,7 @@ app.use('/api/boards', boardMediaRouter)
 app.use('/api/personal', personalRouter)
 app.use('/api/courses', coursesRouter)
 app.use('/api/toefl', toeflRouter)
+app.use('/api/writing-feedback', writingFeedbackRouter)
 app.use('/api/speaking', speakingRouter)
 app.use('/api/push', pushRouter)
 app.use('/api/sleep-stories', sleepStoriesRouter)

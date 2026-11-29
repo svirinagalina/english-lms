@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { isEnglishWord, lookupWord, wordAt } from '../utils/dictionary'
 import WordCard from './WordCard'
 import DictionaryPanel from './DictionaryPanel'
+import WritingFeedback from './WritingFeedback'
 import { autocorrectWord } from '../utils/autocorrect'
 import { initialVim, vimKey, clampNormal, lineStart, lineEnd } from '../utils/vim'
 import { isMisspelled, loadSpeller, obviousFix } from '../utils/spell'
@@ -61,6 +62,36 @@ function readableText(runs, start, end) {
   return out
 }
 const countWords = (text) => (text.match(/[A-Za-zА-Яа-яЁё0-9’'-]+/g) ?? []).length
+
+// The learner's own text, as the AI feedback judges it (server/src/writingFeedback.js
+// answerText): what stands plus what the teacher struck, without her
+// insertions — or, with hardly any of the learner's text, the text as it reads.
+function answerText(runs) {
+  const pick = (kinds) => runs.filter((r) => kinds.includes(r.kind)).map((r) => r.text).join('').replaceAll(IMAGE_CHAR, '').trim()
+  const own = pick(['base', 'del'])
+  return countWords(own) >= 20 ? own : pick(['base', 'ins'])
+}
+
+// Where `quote` is in the document: searched in the runs of these kinds,
+// ignoring case and how the spaces are written; offsets into the whole text.
+function findInRuns(runs, quote, kinds) {
+  const want = quote.replace(/\s+/g, ' ').trim().toLowerCase()
+  if (!want) return null
+  let text = ''
+  const at = []
+  let pos = 0
+  for (const run of runs) {
+    if (kinds.includes(run.kind)) {
+      for (let i = 0; i < run.text.length; i++) {
+        const ch = run.text[i]
+        if (/\s/.test(ch)) { if (!text.endsWith(' ')) { text += ' '; at.push(pos + i) } } else { text += ch.toLowerCase(); at.push(pos + i) }
+      }
+    }
+    pos += run.text.length
+  }
+  const found = text.indexOf(want)
+  return found < 0 ? null : { start: at[found], end: at[found + want.length - 1] + 1 }
+}
 
 // New text continues the heading/highlight of the text it's typed into.
 function inheritedStyle(runs, start, end, text) {
@@ -999,6 +1030,29 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
   }
   const [dictionaryOpen, setDictionaryOpen] = useState(false)
 
+  // The AI feedback beside the page: staff only (the partner reads it), on
+  // unless the teacher hid it in this browser.
+  const showsFeedback = user.role !== 'STUDENT'
+  const [feedbackOn, setFeedbackOn] = useState(() => { try { return localStorage.getItem('writing.aiPanel') !== '0' } catch { return true } })
+  const toggleFeedback = (on) => {
+    setFeedbackOn(on)
+    try { localStorage.setItem('writing.aiPanel', on ? '1' : '0') } catch { /* storage unavailable */ }
+  }
+  const learnerText = useMemo(() => (loaded ? answerText(runs) : null), [loaded, runs])
+  // A mistake in the panel: select it in the text, ready for a correction.
+  const findQuote = (quote) => {
+    const root = editorRef.current
+    const spot = findInRuns(runsRef.current, quote, ['base', 'del']) ?? findInRuns(runsRef.current, quote, ['base', 'ins'])
+    const range = root && spot ? rangeOf(root, spot.start, spot.end) : null
+    if (!range) { say('That phrase is no longer in the text'); return }
+    root.focus({ preventScroll: true })
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const node = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer
+    node?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  }
+
   // A click on a mark offers accept/reject; anywhere else the browser's own
   // caret, double-click-word and triple-click-line behaviour applies.
   const handleClick = (event) => {
@@ -1137,6 +1191,9 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
             {addingTerm ? 'Adding…' : '+ Vocabulary'}
           </button>
           <button className={`tool ${dictionaryOpen ? 'active' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => setDictionaryOpen((v) => !v)} title="Dictionary: any word or phrase, Russian ⇄ English">Dictionary</button>
+          {showsFeedback && (
+            <button className={`tool ${feedbackOn ? 'active' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleFeedback(!feedbackOn)} title="What the AI finds wrong and what to improve, scored for IELTS Task 1, Task 2 or TOEFL — only teachers see it">AI feedback</button>
+          )}
           <button className="tool" onMouseDown={(e) => e.preventDefault()} onClick={toggleHeading} title="Make the line a heading">Heading</button>
           <span className="marker-tool">
             <button className="tool" onMouseDown={(e) => e.preventDefault()} onClick={() => highlight(marker)} title="Highlight the selected text">
@@ -1291,6 +1348,9 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
           </div>
         )}
       </div>
+      {showsFeedback && feedbackOn && (
+        <WritingFeedback docKey={key} text={learnerText} readOnly={user.role === 'PARTNER'} onFind={findQuote} onClose={() => toggleFeedback(false)} />
+      )}
       </div>
 
       {dictionaryOpen && <DictionaryPanel onClose={() => setDictionaryOpen(false)} onAdd={(term) => addToVocabulary(term)} />}

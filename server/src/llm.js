@@ -8,7 +8,7 @@ import { breaker } from './resilience.js'
 export const llmEnabled = () => Boolean(aiConfig())
 export const llmProvider = () => aiConfig()?.provider ?? null
 
-const DEFAULT_MODEL = { openai: 'gpt-5.5', anthropic: 'claude-opus-5', deepseek: 'deepseek-chat' }
+const DEFAULT_MODEL = { openai: 'gpt-5.5', anthropic: 'claude-opus-5-5', deepseek: 'deepseek-chat' }
 const BASE_URL = { xai: 'https://api.x.ai/v1', deepseek: 'https://api.deepseek.com' }
 
 const clients = new Map() // provider+key → client
@@ -61,10 +61,13 @@ export function structured(options) {
 // `temperature` (optional) is passed to chat-completions providers (DeepSeek,
 // xAI) so scoring the same text twice gives the same result; OpenAI reasoning
 // models and Anthropic ignore it here.
-async function structuredOnce({ system, user, schema, name = 'result', maxTokens = 3000, effort, temperature }) {
+// `timeout` (optional, ms) replaces the client's 30 s for a long answer, with
+// no silent retry, so the caller knows how long it can take at most.
+async function structuredOnce({ system, user, schema, name = 'result', maxTokens = 3000, effort, temperature, timeout }) {
   const config = aiConfig()
   if (!config) throw Object.assign(new Error('No AI key is configured'), { countsAsFailure: false })
   const client = await clientFor(config)
+  const options = timeout ? { timeout, maxRetries: 0 } : undefined
   const model = config.model || (config.provider === 'xai' ? await xaiModel(client) : DEFAULT_MODEL[config.provider])
 
   if (config.provider === 'deepseek') {
@@ -81,7 +84,7 @@ async function structuredOnce({ system, user, schema, name = 'result', maxTokens
       max_tokens: Math.min(maxTokens, 8000),
       response_format: { type: 'json_object' },
       ...(temperature != null ? { temperature } : {})
-    })
+    }, options)
     try {
       const result = schema.safeParse(JSON.parse(completion.choices[0]?.message?.content ?? ''))
       return result.success ? result.data : null
@@ -96,7 +99,7 @@ async function structuredOnce({ system, user, schema, name = 'result', maxTokens
       max_tokens: maxTokens,
       response_format: zodResponseFormat(schema, name),
       ...(temperature != null ? { temperature } : {})
-    })
+    }, options)
     return completion.choices[0]?.message?.parsed ?? null
   }
 
@@ -109,19 +112,31 @@ async function structuredOnce({ system, user, schema, name = 'result', maxTokens
       max_output_tokens: maxTokens,
       ...(effort ? { reasoning: { effort } } : {}),
       text: { format: zodTextFormat(schema, name) }
-    })
+    }, options)
     return response.output_parsed ?? null
   }
 
-  const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod')
-  const response = await client.messages.parse({
-    model,
-    max_tokens: maxTokens,
-    system,
-    messages: [{ role: 'user', content: user }],
-    output_config: { format: zodOutputFormat(schema) }
-  })
-  return response.parsed_output ?? null
+  // The SDK's zod helper takes zod 4 schemas only (ours are zod 3: it threw
+  // "reading 'def'" on every call), so the schema goes over as JSON schema,
+  // made the same way as for DeepSeek, and the reply is checked with zod.
+  const { zodResponseFormat } = await import('openai/helpers/zod')
+  const { jsonSchemaOutputFormat } = await import('@anthropic-ai/sdk/helpers/json-schema')
+  let response
+  try {
+    response = await client.messages.parse({
+      model,
+      max_tokens: maxTokens,
+      system,
+      messages: [{ role: 'user', content: user }],
+      output_config: { format: jsonSchemaOutputFormat(zodResponseFormat(schema, name).json_schema.schema) }
+    }, options)
+  } catch (error) {
+    // A reply cut short (max_tokens) or refused is not JSON: no answer, not an outage.
+    if (/Failed to parse structured output/.test(error?.message ?? '')) return null
+    throw error
+  }
+  const result = schema.safeParse(response.parsed_output)
+  return result.success ? result.data : null
 }
 
 // A tiny round trip to prove a key works; returns the model's one-word answer.

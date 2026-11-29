@@ -15,7 +15,7 @@ const ScoreSchema = z.object({
   corrected: z.string(),
 })
 
-const RUBRIC = {
+export const RUBRIC = {
   email:
     'Task: Write an Email (about 7 minutes, typically 100–150 words). 5 = fully does all three things the task asks, clear purpose, ' +
     'appropriate tone and register for the reader, well organised, wide and precise vocabulary, almost no errors. 4 = does all parts, ' +

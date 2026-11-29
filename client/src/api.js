@@ -343,6 +343,9 @@ export const api = {
   // TOEFL course: results, AI-scored writing/speaking, the teacher's review.
   toeflResult: (body) => request('/toefl/results', { method: 'POST', body }),
   toeflWrite: (body) => request('/toefl/write', { method: 'POST', body }),
+  // Writing's AI feedback panel (staff only).
+  writingFeedback: (key) => request(`/writing-feedback?key=${encodeURIComponent(key)}`),
+  analyseWriting: (key, task) => request('/writing-feedback', { method: 'POST', body: { key, task } }),
   toeflSpeak: async ({ blockId, path, task, item, blob, transcript }) => {
     const q = new URLSearchParams({ blockId, task, item: String(item) })
     if (path) q.set('path', path)
