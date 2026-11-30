@@ -6,6 +6,12 @@ import { api } from '../api'
 // learner's text against the chosen exam as soon as it opens, and again a few
 // seconds after the learner stops typing; the server answers from what it
 // stored when the text has not changed, so reopening costs nothing.
+// The panel holds the score and the points on content; grammar, vocabulary
+// and academic style are underlined in the text itself (Galina, 2026-11-30:
+// «исправления по содержанию справа … по грамматике и словарь сразу
+// подчеркивается в тексте красным, по наведению мыши дает вариант
+// исправления … максимально академический стиль … колокации / идиомы») —
+// the panel hands them to Writing through onMarks.
 
 export const FEEDBACK_TASKS = [
   { id: 'ielts1', label: 'IELTS Task 1', title: 'IELTS Writing Task 1: a report on a chart, or a letter — at least 150 words' },
@@ -14,20 +20,38 @@ export const FEEDBACK_TASKS = [
 ]
 
 const LAST_TASK = 'writing.aiTask' // the exam picked last, for documents that have none yet
+const SHOWN = 'writing.aiMarks' // which underlines this browser shows
 const AFTER_TYPING_MS = 5000
+
+const shownMarks = () => {
+  try { return { fix: true, style: true, ...JSON.parse(localStorage.getItem(SHOWN) ?? '{}') } } catch { return { fix: true, style: true } }
+}
+
+// What goes under the text: mistakes (`fix`, or `better` for a weak but not
+// wrong choice) and the academic-style rewrites (`style`).
+export function marksOf(result, shown) {
+  if (!result) return []
+  const out = []
+  if (shown.fix) {
+    for (const m of result.mistakes ?? []) out.push({ ...m, type: m.level === 'better' ? 'better' : 'fix', context: m.context ?? '' })
+  }
+  if (shown.style) for (const m of result.academic ?? []) out.push({ ...m, type: 'style', context: m.context ?? '' })
+  return out
+}
 
 const lastTask = () => {
   try { return FEEDBACK_TASKS.some((t) => t.id === localStorage.getItem(LAST_TASK)) ? localStorage.getItem(LAST_TASK) : null } catch { return null }
 }
 const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-export default function WritingFeedback({ docKey, text, readOnly, onFind, onClose }) {
+export default function WritingFeedback({ docKey, text, readOnly, onMarks, onApplyAll, onClose }) {
   const [data, setData] = useState(null) // the server's view: { task, result, fresh, words, state, … }
   const [task, setTask] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [off, setOff] = useState(false) // no AI on this server: stop asking
   const [retry, setRetry] = useState(0)
+  const [shown, setShown] = useState(shownMarks)
   const seq = useRef(0)
   const retryTimer = useRef(null)
   const urgent = useRef(false) // just opened or another exam chosen: ask at once, not after a pause
@@ -101,6 +125,20 @@ export default function WritingFeedback({ docKey, text, readOnly, onFind, onClos
   const changed = Boolean(result && !data.fresh)
   const words = data?.words ?? 0
 
+  // The underlines follow the analysis on screen; none once the panel closes.
+  useEffect(() => { onMarks(marksOf(result, shown)) }, [result, shown]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onMarks([]), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const show = (which, on) => {
+    setShown((was) => {
+      const next = { ...was, [which]: on }
+      try { localStorage.setItem(SHOWN, JSON.stringify(next)) } catch { /* storage unavailable */ }
+      return next
+    })
+  }
+  const errors = (result?.mistakes ?? []).filter((m) => m.level !== 'better').length
+  const better = (result?.mistakes ?? []).length - errors
+  const academic = result?.academic?.length ?? 0
+
   let status = null
   if (off) status = <span className="writing-ai-error">{error}</span>
   else if (error) status = <><span className="writing-ai-error">{error}</span> {!readOnly && data && <button className="writing-ai-retry" onClick={() => run(task, text)}>Try again</button>}</>
@@ -155,23 +193,38 @@ export default function WritingFeedback({ docKey, text, readOnly, onFind, onClos
           )}
           {result.summary && <p className="writing-ai-summary">{result.summary}</p>}
 
-          <h4>Mistakes{result.mistakes.length ? ` (${result.mistakes.length})` : ''}</h4>
-          {result.mistakes.length ? (
-            <ol className="writing-ai-mistakes">
-              {result.mistakes.map((m) => (
-                <li key={m.quote}>
-                  <button onClick={() => onFind(m.quote)} title="Show it in the text">
-                    <span className="writing-ai-quote">{m.quote}</span> → <span className="writing-ai-fix">{m.fix}</span>
-                    {m.why && <span className="writing-ai-why">{m.why}</span>}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          ) : <p className="muted">No mistakes found.</p>}
+          <h4>In the text</h4>
+          <div className="writing-ai-marks">
+            <div className="writing-ai-toggle">
+              <label>
+                <input type="checkbox" checked={shown.fix} onChange={(e) => show('fix', e.target.checked)} />
+                <span className="writing-ai-sample fix">abc</span>
+                <span>Grammar &amp; vocabulary <strong>{errors}</strong>{better ? <span className="muted"> + {better} better word{better === 1 ? '' : 's'}</span> : null}</span>
+              </label>
+              {!readOnly && shown.fix && errors + better > 0 && (
+                <button type="button" className="writing-ai-apply" onClick={() => onApplyAll(['fix', 'better'])} title="Every underlined grammar and vocabulary fix becomes your suggestion in the text">Apply all</button>
+              )}
+            </div>
+            <div className="writing-ai-toggle">
+              <label>
+                <input type="checkbox" checked={shown.style} onChange={(e) => show('style', e.target.checked)} />
+                <span className="writing-ai-sample style">abc</span>
+                <span>Academic style <strong>{academic}</strong></span>
+              </label>
+              {!readOnly && shown.style && academic > 0 && (
+                <button type="button" className="writing-ai-apply" onClick={() => onApplyAll(['style'])} title="Every academic-style rewrite becomes your suggestion in the text">Apply all</button>
+              )}
+            </div>
+            <p className="muted writing-ai-note">
+              {result.mistakes?.length || academic
+                ? `Hover over an underline to see the fix${readOnly ? '' : '; Apply makes it your suggestion'}.`
+                : 'No mistakes found.'}
+            </p>
+          </div>
 
           {result.improve?.length > 0 && (
             <>
-              <h4>To improve</h4>
+              <h4>Content &amp; structure</h4>
               <ul className="writing-ai-improve">
                 {result.improve.map((i) => (
                   <li key={i.point}>

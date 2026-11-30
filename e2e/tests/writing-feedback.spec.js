@@ -1,6 +1,8 @@
-// Writing's AI feedback panel (2026-11-28): the teacher sees the analysis
-// beside the student's text and a click on a mistake selects it in the text;
-// the student has no panel and never asks for one. There is no AI key here, so
+// Writing's AI feedback (2026-11-28, marks in the text 2026-11-30): the
+// teacher sees the score and the content points beside the student's text,
+// grammar/vocabulary underlined red and academic style blue in the text, the
+// fix on hover and Apply turning it into her suggestion; the student has no
+// panel, no underlines, and never asks for any. There is no AI key here, so
 // the analysis itself is answered by the test (the server side has its own
 // test with a fake AI: server/test/writing-feedback.test.js).
 import { test, expect, signIn, seed } from './fixtures.js'
@@ -30,7 +32,11 @@ const analysis = (task) => ({
           { name: 'Grammatical Range and Accuracy', short: 'GRA', score: 7, comment: 'Мелкие ошибки.' }
         ],
         summary: 'Хорошее начало, но эссе короткое.',
-        mistakes: [{ quote: 'childrens should', fix: 'children should', why: 'children — уже множественное число.' }],
+        mistakes: [
+          { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число', kind: 'grammar', level: 'error' },
+          { quote: 'remember new words easily', context: 'young learners remember new words easily and', fix: 'memorise new vocabulary easily', why: 'точнее', kind: 'vocabulary', level: 'better' }
+        ],
+        academic: [{ quote: 'a good idea', context: 'this is a good idea,', fix: 'a beneficial approach', why: 'формальнее' }],
         improve: [{ point: 'Добавьте второй аргумент.', example: 'For instance, …' }]
       }
 })
@@ -40,7 +46,7 @@ async function homework(title) {
   return `/classroom/${seed.rooms.student}/homework/${doc.id}`
 }
 
-test('the teacher sees the analysis beside the text, picks the exam, and a mistake is found in the text', async ({ page }) => {
+test('the teacher sees the score beside the text, the mistakes underlined in it, and applies the fixes', async ({ page }) => {
   const asked = []
   await page.route('**/api/writing-feedback**', (route) => {
     if (route.request().method() !== 'POST') return route.continue()
@@ -51,28 +57,53 @@ test('the teacher sees the analysis beside the text, picks the exam, and a mista
   const address = await homework('Essay for the AI')
   await signIn(page, 'teacher')
   await page.goto(address)
-  await expect(page.locator('.writing-page[contenteditable="true"]')).toContainText('childrens should learn')
+  const text = page.locator('.writing-page[contenteditable="true"]')
+  await expect(text).toContainText('childrens should learn')
 
   const panel = page.getByRole('complementary', { name: 'AI feedback' })
   await expect(panel).toBeVisible()
   await expect(panel.getByRole('radio', { name: 'IELTS Task 2' })).toHaveAttribute('aria-checked', 'true')
   await expect(panel.getByText('6.5', { exact: true })).toBeVisible()
   await expect(panel.getByText('Хорошее начало, но эссе короткое.')).toBeVisible()
+  await expect(panel.getByText('Добавьте второй аргумент.')).toBeVisible()
   expect(asked[0]).toEqual({ key: expect.stringMatching(/^hw:/), task: 'ielts2' })
 
-  await panel.getByRole('button', { name: /childrens should/ }).click()
-  await expect.poll(() => page.evaluate(() => window.getSelection().toString())).toBe('childrens should')
+  // Underlined in the text, exactly the words to change.
+  await expect(text.locator('.ai-mark.fix')).toHaveText('childrens')
+  await expect(text.locator('.ai-mark.better')).toHaveText('remember new words easily')
+  await expect(text.locator('.ai-mark.style')).toHaveText('a good idea')
+
+  // Hover: the fix, why, and Apply — which makes it the teacher's suggestion.
+  await text.locator('.ai-mark.fix').hover()
+  const tip = page.getByRole('tooltip')
+  await expect(tip).toContainText('Grammar')
+  await expect(tip).toContainText('children — уже множественное число')
+  await tip.getByRole('button', { name: 'Apply' }).click()
+  await expect(text.locator('.run.del', { hasText: 'childrens' })).toBeVisible()
+  await expect(text.locator('.run.ins', { hasText: 'children' })).toBeVisible()
+  await expect(text.locator('.ai-mark.fix')).toHaveCount(0)
+  expect(asked).toHaveLength(1) // her correction is not new text to check
+
+  // Academic style: all at once; the toggle hides an underline kind.
+  await panel.getByRole('button', { name: 'Apply all' }).last().click()
+  await expect(text.locator('.run.ins', { hasText: 'a beneficial approach' })).toBeVisible()
+  await expect(text.locator('.ai-mark.style')).toHaveCount(0)
+  await panel.getByRole('checkbox').first().uncheck()
+  await expect(text.locator('.ai-mark')).toHaveCount(0)
+  await panel.getByRole('checkbox').first().check()
+  await expect(text.locator('.ai-mark.better')).toHaveText('remember new words easily')
 
   await panel.getByRole('radio', { name: 'TOEFL Discussion' }).click()
   await expect(panel.getByText('band 3.5 of 6', { exact: false })).toBeVisible()
   expect(asked.at(-1).task).toBe('toefl')
 
-  // Hidden from the toolbar, it stays hidden after a reload in this browser.
+  // Hidden from the toolbar, it stays hidden after a reload in this browser — underlines too.
   await panel.getByRole('button', { name: 'Hide the AI feedback' }).click()
   await expect(panel).toHaveCount(0)
   await page.reload()
-  await expect(page.locator('.writing-page[contenteditable="true"]')).toContainText('childrens should learn')
+  await expect(text).toContainText('childrens')
   await expect(page.getByRole('complementary', { name: 'AI feedback' })).toHaveCount(0)
+  await expect(text.locator('.ai-mark')).toHaveCount(0)
   await page.getByRole('button', { name: 'AI feedback', exact: true }).click()
   await expect(page.getByRole('complementary', { name: 'AI feedback' })).toBeVisible()
 })
@@ -89,5 +120,6 @@ test('the student has no AI feedback and never asks for it', async ({ page }) =>
   await page.waitForTimeout(6000) // longer than the panel waits after typing
   await expect(page.getByRole('complementary', { name: 'AI feedback' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'AI feedback', exact: true })).toHaveCount(0)
+  await expect(page.locator('.ai-mark')).toHaveCount(0)
   expect(asked).toEqual([])
 })

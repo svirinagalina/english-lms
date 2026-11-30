@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { isEnglishWord, lookupWord, wordAt } from '../utils/dictionary'
 import WordCard from './WordCard'
@@ -72,15 +72,27 @@ function answerText(runs) {
   return countWords(own) >= 20 ? own : pick(['base', 'ins'])
 }
 
-// Where `quote` is in the document: searched in the runs of these kinds,
-// ignoring case and how the spaces are written; offsets into the whole text.
-function findInRuns(runs, quote, kinds) {
-  const want = quote.replace(/\s+/g, ' ').trim().toLowerCase()
-  if (!want) return null
+// Where the AI feedback's underlines go. Each mark names the shortest
+// fragment to change (`quote`) and a few words around it to find it by
+// (`context`), searched the way the analysis reads the text (answerText): the
+// learner's own words, ignoring case and how the spaces are written. A spot
+// the teacher already struck or rewrote is not marked again, and marks never
+// overlap — a mistake wins over a better word, both over academic style.
+const MARK_ORDER = { fix: 0, better: 1, style: 2 }
+const WORDLIKE = /[A-Za-z0-9'’]/
+function locateMarks(runs, marks) {
+  if (!marks.length) return []
+  const own = countWords(runs.filter((r) => r.kind === 'base' || r.kind === 'del').map((r) => r.text).join('')) >= 20
+  const kinds = own ? ['base', 'del'] : ['base', 'ins']
+  const markable = own ? ['base'] : ['base', 'ins']
+  // The searched text (lower case, a run of spaces as one), where each of its
+  // characters sits in the document, and which document characters may carry a mark.
   let text = ''
   const at = []
+  const ok = new Uint8Array(totalLength(runs))
   let pos = 0
   for (const run of runs) {
+    if (markable.includes(run.kind)) ok.fill(1, pos, pos + run.text.length)
     if (kinds.includes(run.kind)) {
       for (let i = 0; i < run.text.length; i++) {
         const ch = run.text[i]
@@ -89,8 +101,45 @@ function findInRuns(runs, quote, kinds) {
     }
     pos += run.text.length
   }
-  const found = text.indexOf(want)
-  return found < 0 ? null : { start: at[found], end: at[found + want.length - 1] + 1 }
+  const norm = (value) => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
+  const taken = []
+  const spotOf = (quote, from, until) => {
+    for (let k = text.indexOf(quote, from); k >= 0 && k + quote.length <= until; k = text.indexOf(quote, k + 1)) {
+      // Whole words only: "start" is not the start of "started".
+      if (WORDLIKE.test(quote[0]) && WORDLIKE.test(text[k - 1] ?? '')) continue
+      if (WORDLIKE.test(quote.at(-1)) && WORDLIKE.test(text[k + quote.length] ?? '')) continue
+      const start = at[k]
+      const end = at[k + quote.length - 1] + 1
+      if (taken.some((t) => start < t.end && end > t.start)) continue
+      let fine = true
+      for (let p = start; fine && p < end; p++) fine = ok[p] === 1
+      if (fine) return { start, end }
+    }
+    return null
+  }
+  const out = []
+  const order = marks.map((mark, id) => ({ mark, id })).sort((a, b) => (MARK_ORDER[a.mark.type] ?? 3) - (MARK_ORDER[b.mark.type] ?? 3) || a.id - b.id)
+  for (const { mark, id } of order) {
+    const quote = norm(mark.quote)
+    if (!quote) continue
+    const context = norm(mark.context)
+    let spot = null
+    if (context.includes(quote)) {
+      for (let c = text.indexOf(context); c >= 0 && !spot; c = text.indexOf(context, c + 1)) spot = spotOf(quote, c, c + context.length)
+    }
+    spot ??= spotOf(quote, 0, text.length)
+    if (!spot) continue
+    taken.push(spot)
+    out.push({ ...spot, mark, id })
+  }
+  return out.sort((a, b) => a.start - b.start)
+}
+
+const KIND_LABELS = { grammar: 'Grammar', vocabulary: 'Word choice', collocation: 'Collocation / idiom', spelling: 'Spelling', punctuation: 'Punctuation' }
+const markLabel = (mark) => {
+  if (mark.type === 'style') return 'Academic style'
+  if (mark.type === 'better') return mark.kind === 'collocation' ? 'Better: collocation / idiom' : 'Better word'
+  return KIND_LABELS[mark.kind] ?? 'Mistake'
 }
 
 // New text continues the heading/highlight of the text it's typed into.
@@ -1039,23 +1088,68 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
     try { localStorage.setItem('writing.aiPanel', on ? '1' : '0') } catch { /* storage unavailable */ }
   }
   const learnerText = useMemo(() => (loaded ? answerText(runs) : null), [loaded, runs])
-  // A mistake in the panel: select it in the text, ready for a correction.
-  const findQuote = (quote) => {
-    const root = editorRef.current
-    const spot = findInRuns(runsRef.current, quote, ['base', 'del']) ?? findInRuns(runsRef.current, quote, ['base', 'ins'])
-    const range = root && spot ? rangeOf(root, spot.start, spot.end) : null
-    if (!range) { say('That phrase is no longer in the text'); return }
-    root.focus({ preventScroll: true })
-    const selection = window.getSelection()
-    selection.removeAllRanges()
-    selection.addRange(range)
-    const node = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer
-    node?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  // The analysis' grammar, vocabulary and style marks, underlined in the text.
+  const [aiMarks, setAiMarks] = useState([])
+  const located = useMemo(() => locateMarks(runs, aiMarks), [runs, aiMarks])
+  const canApply = actor.tracked && user.role !== 'PARTNER'
+  const applyMark = (id) => {
+    const spot = locateMarks(runsRef.current, aiMarks).find((m) => m.id === id)
+    setAiTip(null)
+    if (!spot) { say('That phrase is no longer in the text'); return }
+    commit(applyEdit(runsRef.current, spot.start, spot.end, spot.mark.fix, actor).runs, null)
+  }
+  // Every mark of these types becomes the teacher's suggestion — one ⌘Z undoes it.
+  const applyAllMarks = (types) => {
+    const spots = locateMarks(runsRef.current, aiMarks).filter((m) => types.includes(m.mark.type))
+    setAiTip(null)
+    if (!spots.length) { say('Nothing left to apply'); return }
+    let next = runsRef.current
+    for (const spot of [...spots].reverse()) next = applyEdit(next, spot.start, spot.end, spot.mark.fix, actor).runs
+    commit(next, null)
+    say(`${spots.length} suggestion${spots.length === 1 ? '' : 's'} added — accept or reject them as usual`)
+  }
+  const [aiTip, setAiTip] = useState(null)
+  const aiTipTimer = useRef(null)
+  const showAiTip = (el) => {
+    clearTimeout(aiTipTimer.current)
+    const id = Number(el.dataset.ai)
+    if (aiTip?.id === id) return
+    const wrap = editorRef.current.parentElement
+    const host = wrap.getBoundingClientRect()
+    const rect = el.getBoundingClientRect()
+    const below = rect.bottom - host.top + 140 < wrap.clientHeight
+    setAiTip({
+      id,
+      above: !below,
+      x: Math.max(8, Math.min(rect.left - host.left, wrap.clientWidth - 340)),
+      y: (below ? rect.bottom + 6 : rect.top - 6) - host.top + wrap.scrollTop,
+    })
+  }
+  const hideAiTipSoon = () => { clearTimeout(aiTipTimer.current); aiTipTimer.current = setTimeout(() => setAiTip(null), 300) }
+  useEffect(() => () => clearTimeout(aiTipTimer.current), [])
+  // A run's text with the AI's underlines and, outside them, the spelling ones.
+  const decorate = (run, runStart, doc) => {
+    const runEnd = runStart + run.text.length
+    const inside = located.filter((m) => m.start < runEnd && m.end > runStart)
+    if (!inside.length) return withSpelling(run.text, runStart, doc)
+    const parts = []
+    let at = runStart
+    for (const m of inside) {
+      const from = Math.max(m.start, runStart)
+      const to = Math.min(m.end, runEnd)
+      if (from > at) parts.push(<Fragment key={`t${at}`}>{withSpelling(run.text.slice(at - runStart, from - runStart), at, doc)}</Fragment>)
+      parts.push(<span key={`m${from}`} className={`ai-mark ${m.mark.type}`} data-ai={m.id}>{run.text.slice(from - runStart, to - runStart)}</span>)
+      at = to
+    }
+    if (at < runEnd) parts.push(<Fragment key={`t${at}`}>{withSpelling(run.text.slice(at - runStart), at, doc)}</Fragment>)
+    return parts
   }
 
   // A click on a mark offers accept/reject; anywhere else the browser's own
   // caret, double-click-word and triple-click-line behaviour applies.
   const handleClick = (event) => {
+    const markEl = event.target.closest?.('[data-ai]')
+    if (markEl) showAiTip(markEl)
     const index = Number(event.target.closest?.('[data-run]')?.dataset.run ?? event.target.dataset?.run)
     const run = runsRef.current[index]
     if (!run || run.kind === 'base' || run.kind === 'image') { setPopover(null); return }
@@ -1120,6 +1214,10 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
   const tipTimer = useRef(null)
   const tipWordRef = useRef(null)
   const handleMouseMove = (event) => {
+    // Over an AI underline its fix shows, not the dictionary.
+    const markEl = event.target.closest?.('[data-ai]')
+    if (markEl) { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); showAiTip(markEl); return }
+    if (aiTip) hideAiTipSoon()
     let range = null
     if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(event.clientX, event.clientY)
     else if (document.caretPositionFromPoint) {
@@ -1281,7 +1379,7 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onMouseMove={handleMouseMove}
-          onMouseLeave={() => { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null) }}
+          onMouseLeave={() => { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); if (aiTip) hideAiTipSoon() }}
           onDragOver={(e) => {
             if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return
             e.preventDefault()
@@ -1322,7 +1420,7 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
           ) : (
             <span key={index} data-run={index} className={`run ${run.kind}${run.h ? ' h1' : ''}${run.hl ? ` hl-${run.hl}` : ''}`}>
               {/* A struck line break is shown as ↵ (same length), so the lines it joins already read as joined. */}
-              {run.kind === 'del' ? run.text.replace(/\n/g, '↵') : withSpelling(run.text, start, doc)}
+              {run.kind === 'del' ? run.text.replace(/\n/g, '↵') : decorate(run, start, doc)}
             </span>
           ) }) })()}
           {/* A line break at the very end only shows (and takes the caret) with something after it. */}
@@ -1335,7 +1433,28 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
           return <div className="writing-drop-line" style={{ top: dropLine.top, left: page && wrap ? page.left - wrap.left + 12 : 24, width: page ? page.width - 24 : undefined }} />
         })()}
         {wordCard && <WordCard word={wordCard.word} x={wordCard.x} y={wordCard.y} onClose={() => setWordCard(null)} />}
-        {tip && !wordCard && (
+        {aiTip && (() => {
+          const spot = located.find((m) => m.id === aiTip.id)
+          if (!spot) return null
+          return (
+            <div
+              className={`writing-popover ai-tip ${spot.mark.type}${aiTip.above ? ' above' : ''}`}
+              style={{ left: aiTip.x, top: aiTip.y }}
+              role="tooltip"
+              onMouseEnter={() => clearTimeout(aiTipTimer.current)}
+              onMouseLeave={hideAiTipSoon}
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <span className="ai-tip-label">{markLabel(spot.mark)}</span>
+              <span className="ai-tip-change">
+                <span className="ai-tip-quote">{fullText(runs).slice(spot.start, spot.end)}</span> → <strong className="ai-tip-fix">{spot.mark.fix}</strong>
+              </span>
+              {spot.mark.why && <span className="ai-tip-why">{spot.mark.why}</span>}
+              {canApply && <button type="button" className="ai-tip-apply" onClick={() => applyMark(spot.id)}>Apply</button>}
+            </div>
+          )
+        })()}
+        {tip && !wordCard && !aiTip && (
           <div className="writing-popover word-tip" style={{ left: tip.x, top: tip.y }}>
             <span><strong>{tip.word}</strong>{tip.entry.transcription ? ` ${tip.entry.transcription}` : ''} — {tip.entry.translation}</span>
           </div>
@@ -1349,7 +1468,7 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
         )}
       </div>
       {showsFeedback && feedbackOn && (
-        <WritingFeedback docKey={key} text={learnerText} readOnly={user.role === 'PARTNER'} onFind={findQuote} onClose={() => toggleFeedback(false)} />
+        <WritingFeedback docKey={key} text={learnerText} readOnly={user.role === 'PARTNER'} onMarks={setAiMarks} onApplyAll={applyAllMarks} onClose={() => toggleFeedback(false)} />
       )}
       </div>
 

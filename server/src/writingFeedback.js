@@ -64,57 +64,91 @@ const SYSTEM =
   'Only the teacher reads this. The document may start with the task statement (for TOEFL: the professor\'s question and the classmates\' ' +
   'posts) or contain the teacher\'s notes: find the learner\'s own answer and judge only it; with no task statement, infer the topic from ' +
   'the answer. ' +
-  '`mistakes`: the real errors — grammar, word choice, collocation, articles, prepositions, spelling, punctuation that changes meaning — up ' +
-  'to 15 (the most important first if there are more), in the order they occur. `quote` is copied character for character from the ' +
-  'learner\'s text: the wrong words plus a few around them, so it can be found (never more than one sentence). `fix` is the same ' +
-  'fragment corrected. `why`: why, in Russian, in a few words (up to 8). ' +
-  'A fix must change something; a matter of taste is not a mistake. ' +
-  '`improve`: 3–5 concrete points in Russian about what would raise the score most (task coverage, structure and paragraphing, ' +
-  'development and examples, linking, range of vocabulary and grammar); `example` is a short better English version or model sentence ' +
-  'for that point, or an empty string. ' +
+  'The teacher sees `mistakes` and `academic` underlined in the text itself, with the fix on hover, so each one must point at an exact ' +
+  'spot: `quote` is the SHORTEST fragment that has to change, copied character for character from the learner\'s text (same spelling, ' +
+  'case and punctuation; for a missing word, quote the word or words around the gap); `context` is that quote with two to four words ' +
+  'around it, also copied exactly, so the spot can be found when the quote occurs more than once; `fix` is what replaces `quote` — ' +
+  'only that fragment, so that putting `fix` in place of `quote` gives the corrected sentence; `why`: in Russian, a few words (up to 8). ' +
+  '`mistakes`: go through the answer sentence by sentence and list EVERY problem with grammar and vocabulary, in the order they occur ' +
+  '(up to 40). `level` "error" — it is wrong: grammar (tense, agreement, articles, prepositions, plurals, word order, verb forms), ' +
+  'vocabulary (wrong word or word form), collocation (wrong collocations and idioms: "do a mistake" → "make a mistake", "in the same ' +
+  'time" → "at the same time", "strong rain" → "heavy rain", "on my opinion" → "in my opinion"), spelling, punctuation. `level` ' +
+  '"better" — not wrong, but a weak choice that an examiner notices: imprecise, repetitive or too simple words, unnatural collocations ' +
+  'and idioms, with a precise, natural alternative. `kind`: one of grammar, vocabulary, collocation, spelling, punctuation. A matter of ' +
+  'taste is not a mistake; a fix must change something. ' +
+  '`academic`: the same text rewritten towards the most formal academic register an examiner rewards — every phrase that is correct ' +
+  'but conversational, personal or vague (up to 20, in order): phrasal verbs and everyday words → precise formal ones (get → obtain, ' +
+  'find out → discover, a lot of → a considerable number of, kids → children, big → substantial, show → demonstrate), contractions → ' +
+  'full forms, emotional or chatty phrasing → impersonal and hedged ("I think" → "it could be argued that", "everybody knows" → "it is ' +
+  'widely acknowledged"), simple linking → academic linking ("Also," → "Furthermore,", "But" → "However,", "So" → "Consequently,"), ' +
+  'nominalisation where it reads naturally. Keep the meaning; never suggest a change for a fragment that is already in `mistakes` (its ' +
+  'fix there should already be academic). ' +
+  '`improve`: 3–5 points in Russian about content and structure only — task coverage, position, development of ideas and examples, ' +
+  'paragraphing, coherence and linking across the text (not word-level corrections: those are underlined); `example` is a short ' +
+  'better English version or model sentence for that point, or an empty string. ' +
   '`summary`: 1–2 sentences in Russian with the verdict and the main thing to work on. ' +
   'Be fair and calibrated, as a real examiner: do not inflate.'
 
+const Spot = { quote: z.string(), context: z.string(), fix: z.string(), why: z.string() }
 const FeedbackSchema = z.object({
   score: z.number(),
   criteria: z.array(z.object({ name: z.string(), score: z.number(), comment: z.string() })),
   summary: z.string(),
-  mistakes: z.array(z.object({ quote: z.string(), fix: z.string(), why: z.string() })),
+  mistakes: z.array(z.object({ ...Spot, kind: z.string(), level: z.string() })),
+  academic: z.array(z.object(Spot)),
   improve: z.array(z.object({ point: z.string(), example: z.string() })),
 })
+
+export const MISTAKE_KINDS = ['grammar', 'vocabulary', 'collocation', 'spelling', 'punctuation']
+const MAX_MISTAKES = 40
+const MAX_ACADEMIC = 20
 
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 
-// A mistake is kept only when its quote really is in the text (so the panel
-// can find it there) and its fix changes something.
-function realMistakes(list, text) {
+// A spot is kept only when its quote really is in the text (so it can be
+// underlined there) and its fix changes something; its context only when it
+// is in the text too and holds the quote. A spot already taken (the same
+// quote in the same context) is dropped.
+function realSpots(list, text, limit, taken = new Set()) {
   const haystack = squash(text).toLowerCase()
-  const seen = new Set()
   const out = []
   for (const m of list ?? []) {
     const quote = squash(m.quote)
     const fix = squash(m.fix)
-    if (!quote || !fix || quote.toLowerCase() === fix.toLowerCase()) continue
-    if (!haystack.includes(quote.toLowerCase()) || seen.has(quote.toLowerCase())) continue
-    seen.add(quote.toLowerCase())
-    out.push({ quote, fix, why: squash(m.why) })
-    if (out.length === 15) break
+    if (!quote || quote === fix || !haystack.includes(quote.toLowerCase())) continue
+    let context = squash(m.context)
+    if (!context.toLowerCase().includes(quote.toLowerCase()) || !haystack.includes(context.toLowerCase())) context = ''
+    const id = `${quote}\n${context}`.toLowerCase()
+    if (taken.has(id)) continue
+    taken.add(id)
+    out.push({ quote, context, fix, why: squash(m.why), ...extra(m) })
+    if (out.length === limit) break
   }
   return out
 }
+const extra = (m) => (m.kind === undefined && m.level === undefined
+  ? {}
+  : { kind: MISTAKE_KINDS.includes(squash(m.kind).toLowerCase()) ? squash(m.kind).toLowerCase() : 'grammar', level: squash(m.level).toLowerCase() === 'better' ? 'better' : 'error' })
 
 // The model's answer turned into the exam's own scale: IELTS whole bands per
 // criterion and an overall band rounded to the nearest half (6.25 → 6.5,
 // 6.75 → 7, as IELTS rounds); TOEFL 0–5 in halves (capped for a very short
 // answer, as in the course) and the 1–6 band.
+function spots(out, text) {
+  const taken = new Set()
+  const mistakes = realSpots(out.mistakes, text, MAX_MISTAKES, taken)
+  const academic = realSpots((out.academic ?? []).map(({ kind, level, ...a }) => a), text, MAX_ACADEMIC, taken)
+  return { mistakes, academic }
+}
+
 export function shapeFeedback(task, out, text) {
   const words = countWords(text)
   const common = {
     task,
     words,
     summary: squash(out.summary),
-    mistakes: realMistakes(out.mistakes, text),
+    ...spots(out, text),
     improve: (out.improve ?? []).map((i) => ({ point: squash(i.point), example: squash(i.example) })).filter((i) => i.point).slice(0, 6),
   }
   if (task === 'toefl') {
@@ -130,9 +164,10 @@ export function shapeFeedback(task, out, text) {
   return { ...common, score: clamp(Math.round(mean * 2) / 2, 0, 9), criteria }
 }
 
-// The answer is long, so one try may take up to a minute; the page (and
-// Cloudflare, at 100 s) must not be kept waiting much longer than that.
-const TRY_MS = 60_000
+// The answer is long (every mark in the text has its own fix), so one try may
+// take most of a minute and a half; the page (and a proxy cutting at 100 s)
+// must not be kept waiting longer than that.
+const TRY_MS = 90_000
 
 export async function analyseWriting({ task, text }) {
   const rubric = RUBRIC[task]

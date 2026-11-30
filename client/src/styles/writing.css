@@ -259,12 +259,36 @@
 .writing-ai-crit strong { font-size: 14px; color: #0f3731; }
 .writing-ai-summary { margin: 0 0 12px; }
 .writing-ai h4 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; }
-.writing-ai-mistakes, .writing-ai-improve { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
-.writing-ai-mistakes button { all: unset; cursor: pointer; display: block; border-radius: 6px; padding: 2px 4px; margin: -2px -4px; }
-.writing-ai-mistakes button:hover, .writing-ai-mistakes button:focus-visible { background: rgba(15, 55, 49, 0.08); }
-.writing-ai-quote { color: #b91c1c; text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, 0.6); }
-.writing-ai-fix { color: #15803d; font-weight: 600; }
-.writing-ai-why, .writing-ai-example { display: block; font-size: 13px; color: #4b5563; margin-top: 2px; }
+.writing-ai-improve { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+
+/* "In the text": which underlines show, and Apply all */
+.writing-ai-marks { display: flex; flex-direction: column; gap: 6px; }
+.writing-ai-toggle { display: flex; align-items: center; gap: 8px; }
+.writing-ai-toggle label { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; }
+.writing-ai-sample { font-family: Georgia, serif; text-underline-offset: 3px; text-decoration-thickness: 1.5px; text-decoration-skip-ink: none; }
+.writing-ai-sample.fix { text-decoration: underline wavy #d1242f; }
+.writing-ai-sample.style { text-decoration: underline wavy #2563eb; }
+.writing-ai-apply { all: unset; cursor: pointer; font-size: 12px; font-weight: 600; color: #0f3731; padding: 3px 8px; border: 1px solid #c7d2ce; border-radius: 999px; white-space: nowrap; }
+.writing-ai-apply:hover, .writing-ai-apply:focus-visible { background: rgba(15, 55, 49, 0.08); }
+.writing-ai-note { margin: 2px 0 0; font-size: 12px; }
+
+/* The AI's underlines in the text (staff only) and their hover tip */
+.writing-page .ai-mark { text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-skip-ink: none; cursor: help; border-radius: 2px; }
+.writing-page .ai-mark.fix { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-color: #d1242f; }
+.writing-page .ai-mark.better { text-decoration-line: underline; text-decoration-style: dashed; text-decoration-color: #d1242f; }
+.writing-page .ai-mark.style { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-color: #2563eb; }
+.writing-page .ai-mark.fix:hover, .writing-page .ai-mark.better:hover { background: rgba(209, 36, 47, 0.1); }
+.writing-page .ai-mark.style:hover { background: rgba(37, 99, 235, 0.1); }
+.writing-popover.ai-tip { flex-direction: column; align-items: flex-start; gap: 4px; max-width: 320px; white-space: normal; background: #fff; color: #1f2937; border-color: #d1d5db; padding: 8px 12px 10px; font-size: 14px; }
+.writing-popover.ai-tip.above { transform: translateY(-100%); }
+.ai-tip-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #d1242f; }
+.ai-tip.style .ai-tip-label { color: #2563eb; }
+.ai-tip-quote { color: #b91c1c; text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, 0.6); }
+.ai-tip-fix { color: #15803d; }
+.ai-tip-why { font-size: 13px; color: #4b5563; }
+.ai-tip-apply { all: unset; cursor: pointer; margin-top: 4px; padding: 4px 12px; border-radius: 999px; background: #0f3731; color: #fff; font-size: 13px; font-weight: 600; }
+.ai-tip-apply:hover, .ai-tip-apply:focus-visible { background: #155e52; }
+.writing-ai-example { display: block; font-size: 13px; color: #4b5563; margin-top: 2px; }
 .writing-ai-example { font-style: italic; }
 /* Writing in a call has less room than the page: there the panel and the
    contents get narrower; on a phone-size screen the panel goes under the text. */

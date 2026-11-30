@@ -14,8 +14,10 @@ const ESSAY =
   'because young learners remember new words easily and they are not afraid of making mistakes. Moreover, early start give ' +
   'them more time to reach a high level before they finish school.'
 
-// What the fake AI answers: one quote that is not in the text and one "fix"
-// identical to its quote, both of which must be dropped.
+// What the fake AI answers: a quote that is not in the text, a "fix"
+// identical to its quote and a repeated spot, all of which must be dropped; a
+// context that is not in the text is dropped, the quote kept; an unknown kind
+// becomes grammar.
 const AI_ANSWER = {
   score: 6,
   criteria: [
@@ -26,10 +28,16 @@ const AI_ANSWER = {
   ],
   summary: 'Хорошее начало, но эссе слишком короткое.',
   mistakes: [
-    { quote: 'childrens should', fix: 'children should', why: 'children — уже множественное число.' },
-    { quote: 'early start give', fix: 'an early start gives', why: 'Артикль и -s в третьем лице.' },
-    { quote: 'words that are not there', fix: 'something', why: 'Нет в тексте.' },
-    { quote: 'they are not afraid', fix: 'they are not afraid', why: 'Ничего не меняет.' }
+    { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число.', kind: 'grammar', level: 'error' },
+    { quote: 'early start give', context: 'Moreover, early start give them', fix: 'an early start gives', why: 'Артикль и -s.', kind: 'Grammar', level: 'error' },
+    { quote: 'reach a high level', context: 'to reach a high level of something', fix: 'attain a high level', why: 'Точнее.', kind: 'collocation', level: 'better' },
+    { quote: 'words that are not there', context: '', fix: 'something', why: 'Нет в тексте.', kind: 'grammar', level: 'error' },
+    { quote: 'they are not afraid', context: 'and they are not afraid', fix: 'they are not afraid', why: 'Ничего не меняет.', kind: 'grammar', level: 'error' },
+    { quote: 'childrens', context: 'think that childrens should', fix: 'kids', why: 'Повтор.', kind: 'odd', level: 'error' }
+  ],
+  academic: [
+    { quote: 'a good idea', context: 'this is a good idea,', fix: 'a beneficial approach', why: 'точнее и формальнее' },
+    { quote: 'finish school', context: 'before they finish school', fix: 'complete their schooling', why: 'формальнее' }
   ],
   improve: [{ point: 'Добавьте второй аргумент с примером.', example: 'For instance, …' }]
 }
@@ -120,7 +128,16 @@ test('the teacher gets the analysis on the IELTS scale; the student\'s socket he
   assert.equal(res.body.fresh, true)
   assert.equal(result.score, 6.5) // (6 + 7 + 6 + 7) / 4
   assert.deepEqual(result.criteria.map((c) => [c.short, c.score]), [['TR', 6], ['CC', 7], ['LR', 6], ['GRA', 7]])
-  assert.deepEqual(result.mistakes.map((m) => m.quote), ['childrens should', 'early start give'])
+  assert.deepEqual(result.mistakes, [
+    { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число.', kind: 'grammar', level: 'error' },
+    { quote: 'early start give', context: 'Moreover, early start give them', fix: 'an early start gives', why: 'Артикль и -s.', kind: 'grammar', level: 'error' },
+    { quote: 'reach a high level', context: '', fix: 'attain a high level', why: 'Точнее.', kind: 'collocation', level: 'better' }
+  ])
+  assert.deepEqual(result.academic.map((a) => [a.quote, a.fix, a.context]), [
+    ['a good idea', 'a beneficial approach', 'this is a good idea,'],
+    ['finish school', 'complete their schooling', 'before they finish school']
+  ])
+  assert.match(aiRequests[0].body.system, /collocation/)
   assert.equal(result.summary, AI_ANSWER.summary)
 
   await new Promise((resolve) => setTimeout(resolve, 300))
