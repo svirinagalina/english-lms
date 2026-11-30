@@ -34,6 +34,15 @@ test('a teacher starts a call, a student joins by the link, and they see each ot
     await expect.poll(() => remotePictures(student), { message: "the student doesn't see the teacher", timeout: 20_000 }).toBeGreaterThan(0)
     await expect(teacher.getByText('student', { exact: true })).toBeVisible()
     await expect(student.getByText('teacher', { exact: true })).toBeVisible()
+
+    // Your own picture is mirrored, like Zoom; other people's pictures are not.
+    const transforms = await teacher.evaluate(() => ({
+      own: getComputedStyle(document.querySelector('.video-tile.local video')).transform,
+      others: [...document.querySelectorAll('.video-tile.remote-tile video')].map((v) => getComputedStyle(v).transform)
+    }))
+    expect(transforms.own, 'own picture mirrored').toBe('matrix(-1, 0, 0, 1, 0, 0)')
+    expect(transforms.others.length).toBeGreaterThan(0)
+    expect(transforms.others.every((t) => t === 'none'), "the student's picture is not mirrored").toBe(true)
   } finally {
     await teacherContext.close()
     await studentContext.close()

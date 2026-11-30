@@ -354,6 +354,9 @@ textarea:focus { outline: none; border-color: var(--accent); }
 
 .video-tile.local { border: 2px solid var(--accent); }
 .video-tile video { width: 100%; height: 100%; object-fit: cover; }
+/* Your own camera is shown mirrored, like Zoom and FaceTime. Only on your
+   screen: CSS doesn't touch the stream (or the blur canvas) sent to others. */
+.video-tile.local video, .video-tile.local .blur-layer { transform: scaleX(-1); }
 
 .blur-layer {
   position: absolute;
