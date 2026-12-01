@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { api } from '../api'
 import BoardIcon from './BoardIcons'
 import { fileSize } from '../utils/format'
 import { driveMatches, driveWhere } from './driveSearch'
@@ -29,6 +31,24 @@ function barsFor(seed, count = 48) {
   return out
 }
 
+// The diagnostics log gets one line per card and outcome: whose browser played
+// the teacher's ▶ and whose refused, on what device (Galina, 2026-12-01: in a
+// lesson held outside the platform's call one student heard a card, the other
+// did not, and nothing said why).
+const told = new Set()
+function audioDiag(kind, element, details = {}) {
+  const key = `${kind}:${element.id}`
+  if (told.has(key) || told.size > 60) return
+  told.add(key)
+  api.diag({
+    kind,
+    message: String(element.name ?? 'audio').slice(0, 120),
+    details: { path: location.pathname.slice(0, 120), ...details },
+    device: `${navigator.userAgent} · ${window.innerWidth}x${window.innerHeight}`.slice(0, 300)
+  })
+}
+const pageState = () => ({ activated: navigator.userActivation?.hasBeenActive ?? null, visible: document.visibilityState })
+
 // Everyone plays the recording on their own device, so it sounds clean, not
 // through the call. A teacher's (lead) play, pause and jumps go to everyone
 // with the board open; a student's own presses stay on their device, so they
@@ -41,6 +61,13 @@ export function AudioPlayer({ element, socketRef = null, lead = false }) {
   const [failed, setFailed] = useState(false)
   // The teacher started it but this browser refused to play without a press.
   const [blocked, setBlocked] = useState(null)
+  const blockedAtRef = useRef(null) // { t, at }: where the teacher's play started and when
+  // A browser starts a sound only after the person has touched the page, and
+  // an iPhone or iPad only on a media element that a touch itself started. So
+  // a student's first touch anywhere quietly starts and stops each card
+  // (muted): after that the teacher's ▶ plays here with nothing to press.
+  // null → 'pending' (the muted start is under way) → 'done'.
+  const unlockRef = useRef(null)
   const bars = useMemo(() => barsFor(element.src ?? element.id), [element.src, element.id])
 
   useEffect(() => {
@@ -48,7 +75,7 @@ export function AudioPlayer({ element, socketRef = null, lead = false }) {
     if (!audio) return
     const onTime = () => setTime(audio.currentTime)
     const onMeta = () => setDuration(audio.duration)
-    const onPlay = () => setPlaying(true)
+    const onPlay = () => { if (unlockRef.current !== 'pending') setPlaying(true) }
     const onPause = () => setPlaying(false)
     const onError = () => { setFailed(true); setPlaying(false) }
     audio.addEventListener('timeupdate', onTime)
@@ -63,6 +90,38 @@ export function AudioPlayer({ element, socketRef = null, lead = false }) {
       for (const [n, f] of [['timeupdate', onTime], ['loadedmetadata', onMeta], ['durationchange', onMeta], ['play', onPlay], ['pause', onPause], ['ended', onPause], ['error', onError]]) audio.removeEventListener(n, f)
     }
   }, [element.src])
+
+  useEffect(() => {
+    const audio = audioRef.current
+    if (lead || !audio) return
+    unlockRef.current = null
+    const unlock = (event) => {
+      if (unlockRef.current || !audio.paused || audio.error) return
+      // This card's own buttons start it for real.
+      if (event.target instanceof Node && audio.parentElement?.contains(event.target)) return
+      unlockRef.current = 'pending'
+      const at = audio.currentTime
+      audio.muted = true
+      audio.play().then(() => {
+        if (unlockRef.current !== 'pending') return // a real play took over meanwhile
+        audio.pause()
+        audio.currentTime = at
+        unlockRef.current = 'done'
+      }).catch(() => {
+        if (unlockRef.current === 'pending') unlockRef.current = null // the next touch tries again
+      }).finally(() => { audio.muted = false })
+    }
+    const events = ['pointerup', 'touchend', 'click', 'keydown']
+    for (const name of events) document.addEventListener(name, unlock, true)
+    return () => { for (const name of events) document.removeEventListener(name, unlock, true) }
+  }, [lead, element.src])
+
+  // A real start from here on: the muted unlock must not pause it.
+  const playForReal = (audio) => {
+    if (unlockRef.current === 'pending') unlockRef.current = 'done'
+    audio.muted = false
+    return audio.play()
+  }
 
   const tell = (action) => {
     const audio = audioRef.current
@@ -79,10 +138,22 @@ export function AudioPlayer({ element, socketRef = null, lead = false }) {
       if (Math.abs((audio.currentTime || 0) - msg.t) > 0.4) audio.currentTime = msg.t
       setTime(msg.t)
       if (msg.action === 'play') {
-        audio.play().then(() => setBlocked(null)).catch(() => { setPlaying(false); setBlocked(msg.name || 'The teacher') })
+        playForReal(audio).then(() => {
+          setBlocked(null)
+          blockedAtRef.current = null
+          audioDiag('audio.heard', element, { unlocked: unlockRef.current === 'done', ...pageState() })
+        }).catch((err) => {
+          setPlaying(false)
+          blockedAtRef.current = { t: msg.t, at: performance.now() }
+          setBlocked(msg.name || 'The teacher')
+          audioDiag('audio.blocked', element, { error: err?.name ?? null, unlocked: unlockRef.current === 'done', ...pageState() })
+        })
       } else if (msg.action === 'pause') {
         audio.pause()
         setBlocked(null)
+        blockedAtRef.current = null
+      } else if (msg.action === 'seek' && blockedAtRef.current) {
+        blockedAtRef.current = { t: msg.t, at: performance.now() }
       }
     }
     socket.on('board:audio', onAudio)
@@ -93,8 +164,19 @@ export function AudioPlayer({ element, socketRef = null, lead = false }) {
     const audio = audioRef.current
     if (!audio) return
     setBlocked(null)
-    if (audio.paused) audio.play().then(() => tell('play')).catch(() => setPlaying(false))
+    blockedAtRef.current = null
+    if (audio.paused) playForReal(audio).then(() => tell('play')).catch(() => setPlaying(false))
     else { audio.pause(); tell('pause') }
+  }
+  // The big «Listen» button: joins the teacher where the recording is now.
+  const listen = () => {
+    const audio = audioRef.current
+    const from = blockedAtRef.current
+    setBlocked(null)
+    blockedAtRef.current = null
+    if (!audio) return
+    if (from) audio.currentTime = Math.max(0, Math.min(audio.duration || Number.POSITIVE_INFINITY, from.t + (performance.now() - from.at) / 1000))
+    playForReal(audio).then(() => audioDiag('audio.listen', element, pageState())).catch(() => setPlaying(false))
   }
   const skip = (by) => {
     const audio = audioRef.current
@@ -146,7 +228,19 @@ export function AudioPlayer({ element, socketRef = null, lead = false }) {
         ))}
       </div>
       <span className="audio-time">{failed ? 'Not available' : `${clock(time)} / ${clock(duration)}`}</span>
-      {blocked && <button type="button" className="audio-blocked" onClick={toggle} {...own}>{blocked} started the audio — press ▶ to listen</button>}
+      {/* Over the whole page, not on the card: the card may be off the screen. */}
+      {blocked && createPortal(
+        <button type="button" className="audio-listen" onClick={listen}>
+          <span className="audio-listen-play" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>
+          </span>
+          <span className="audio-listen-text">
+            <strong>Tap to listen</strong>
+            <span>{blocked} started «{element.name || 'Audio'}»</span>
+          </span>
+        </button>,
+        document.body
+      )}
     </div>
   )
 }
