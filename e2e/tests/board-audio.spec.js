@@ -29,6 +29,56 @@ const openBoard = async (page, who) => {
 }
 const playing = (page) => page.locator('.board-audio audio').evaluate((a) => !a.paused && a.currentTime > 0)
 
+// Galina, 2026-12-01: «студенты тоже видят эту запись и могут её запускать без
+// меня». The card the teacher adds shows up on the student's open board at once,
+// and the student plays it with no teacher anywhere — on a computer and a phone.
+for (const [label, viewport] of [['computer', null], ['phone', { width: 390, height: 844 }]]) {
+  test(`a student on a ${label} sees a new audio card and plays it alone`, async ({ page, browser, baseURL }) => {
+    test.setTimeout(60_000)
+    await signIn(page, 'teacher')
+    const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
+    const context = await browser.newContext({ baseURL, ...(viewport ? { viewport, isMobile: true, hasTouch: true } : { viewport: page.viewportSize() }) })
+    const student = await context.newPage()
+    let socket = null
+    try {
+      // The student's board is open before the card exists.
+      await serveTrack(student)
+      await signIn(student, 'student')
+      await student.goto(`/classroom/${seed.rooms.student}`)
+      await student.getByRole('button', { name: 'Open' }).click()
+      await expect(student.locator('.board-audio')).toHaveCount(0)
+
+      socket = io(`http://localhost:${API_PORT}`, { transports: ['websocket'], extraHeaders: { cookie } })
+      await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject) })
+      await new Promise((resolve) => socket.emit('board:open', seed.boardId, {}, resolve))
+      socket.emit('board:add', { id: 'e2e-alone', type: 'audio', color: '#000000', width: 1, x: 40, y: 220, w: 360, h: 112, src: SRC, name: 'SO_U07_R03.wav' })
+      await expect(student.locator('.board-audio .audio-play'), 'the new card did not appear for the student').toBeEnabled()
+      // The teacher leaves: nobody but the student is on the board.
+      socket.close()
+
+      await student.locator('.board-audio .audio-play').click()
+      await expect.poll(() => playing(student), { message: 'the student could not play the card alone' }).toBe(true)
+      await student.locator('.board-audio .audio-play').click()
+      await expect.poll(() => playing(student)).toBe(false)
+
+      // Later, on a fresh visit, the card is still there and still plays.
+      await student.reload()
+      await student.getByRole('button', { name: 'Open' }).click()
+      await student.locator('.board-audio .audio-play').click()
+      await expect.poll(() => playing(student), { message: 'the card did not play after a reload' }).toBe(true)
+    } finally {
+      await context.close()
+      const cleaner = io(`http://localhost:${API_PORT}`, { transports: ['websocket'], extraHeaders: { cookie } })
+      await new Promise((resolve) => cleaner.once('connect', resolve))
+      await new Promise((resolve) => cleaner.emit('board:open', seed.boardId, {}, resolve))
+      cleaner.emit('board:delete', 'e2e-alone')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      cleaner.close()
+      socket?.close()
+    }
+  })
+}
+
 test("the teacher's play on an audio card plays for the student", async ({ page, browser, baseURL }) => {
   test.setTimeout(60_000)
   // The card, put on the board the way the Drive picker does.
