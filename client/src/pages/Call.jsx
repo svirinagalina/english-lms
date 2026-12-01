@@ -1761,10 +1761,16 @@ export default function Call() {
       // listening exercise played there reaches the others. Kept raw — echo
       // cancelling and noise suppression would eat the music. Only the media
       // server carries it (sfu.js); a direct call shares the picture only.
+      // Chrome's picker opens on its Tabs list (Galina, 2026-12-01: a sound in
+      // another tab went unheard — a whole screen or window on a Mac has none),
+      // leaves out the lesson's own tab and lets the teacher switch to another
+      // tab without stopping.
       const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } },
+        video: { displaySurface: 'browser', width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        systemAudio: 'include'
+        systemAudio: 'include',
+        selfBrowserSurface: 'exclude',
+        surfaceSwitching: 'include'
       })
       const screenTrack = stream.getVideoTracks()[0]
       const screenSound = stream.getAudioTracks()[0]
