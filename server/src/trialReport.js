@@ -142,8 +142,13 @@ export async function buildTrialReport(reportId) {
 // the student until then. With no marks there is nothing to draft, so the
 // reminder says to fill them in.
 export async function trialCallEnded(callId) {
-  const report = await prisma.trialReport.findUnique({
+  if (!callId) return
+  // callId is not @unique (it never was), so findUnique on it throws — and
+  // did on every trial end from 2026-10-06 to 2026-12-01. One report per
+  // call is created (trialCalls.js); the newest wins if there were ever more.
+  const report = await prisma.trialReport.findFirst({
     where: { callId },
+    orderBy: { createdAt: 'desc' },
     include: { classroom: { select: { student: { select: { name: true } } } } }
   })
   if (!report || report.publishedAt) return
