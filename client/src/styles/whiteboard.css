@@ -563,18 +563,6 @@ select.tool { appearance: auto; padding: 5px 8px; }
 .audio-wave span.played { background: #6d4fd8; }
 .audio-time { font-size: 11px; color: #6f6a80; font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 6px; }
 .audio-controls svg { flex: none; }
-/* The teacher's ▶ that this browser would not start by itself: one big button
-   at the top of the screen, wherever the student is on the board. */
-.audio-listen { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 2147483000; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); padding: 10px 20px 10px 10px; border: none; border-radius: 999px; background: #6d4fd8; color: #fff; font-family: inherit; text-align: left; cursor: pointer; box-shadow: 0 8px 24px rgba(61, 38, 140, 0.4); animation: audio-listen-pulse 1.6s ease-in-out infinite; }
-.audio-listen:hover { background: #5b3fd0; }
-.audio-listen-play { flex: none; width: 44px; height: 44px; border-radius: 50%; background: #fff; color: #6d4fd8; display: inline-flex; align-items: center; justify-content: center; }
-.audio-listen-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
-.audio-listen-text strong { font-size: 17px; }
-.audio-listen-text span { font-size: 13px; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@keyframes audio-listen-pulse { 0%, 100% { box-shadow: 0 8px 24px rgba(61, 38, 140, 0.4), 0 0 0 0 rgba(109, 79, 216, 0.45); } 50% { box-shadow: 0 8px 24px rgba(61, 38, 140, 0.4), 0 0 0 12px rgba(109, 79, 216, 0); } }
-@media (prefers-reduced-motion: reduce) { .audio-listen { animation: none; } }
-/* A phone's top row holds Back and the board's name: stay under it. */
-@media (max-width: 600px) { .audio-listen { top: 64px; } }
 
 /* ---- Name chip and text bar in the same light dress as the side panel
    (2026-11-20, Galina: «эти тоже сделать такие же»). ---- */

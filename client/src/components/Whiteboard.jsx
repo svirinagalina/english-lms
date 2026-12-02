@@ -3814,7 +3814,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
         <div className="board-audio-layer" ref={audioLayerRef}>
           {elementsRef.current.filter((e) => e.type === 'audio').map((el) => (
             <div key={el.id} data-id={el.id} className="board-audio" style={{ transform: audioTransform(el, viewRef.current), height: AUDIO_W * (Math.abs(el.h) / Math.abs(el.w) || AUDIO_H / AUDIO_W) }}>
-              <AudioPlayer element={el} socketRef={socketRef} lead={me?.role !== 'STUDENT'} />
+              <AudioPlayer element={el} />
             </div>
           ))}
         </div>

@@ -1,7 +1,7 @@
-// Galina, 2026-11-20: she pressed play on a Drive track on the board and the
-// student heard nothing — the card played only on her own computer. Now the
-// teacher's play and pause reach everyone with the board open; a student's own
-// presses stay on the student's device.
+// Audio cards on the board. Galina, 2026-12-02: «каждый может запустить аудио у
+// себя, даже если он не на звонке» — everyone with the board open plays a card
+// on their own device by pressing ▶; nobody's press starts anyone else's, and a
+// touch on the board makes no sound.
 import { createRequire } from 'node:module'
 import { test, expect, seed, signIn } from './fixtures.js'
 import { API_PORT } from '../playwright.config.js'
@@ -87,7 +87,7 @@ for (const [label, viewport] of [['computer', null], ['phone', { width: 390, hei
   })
 }
 
-test("the teacher's play on an audio card plays for the student", async ({ page, browser, baseURL }) => {
+test("the teacher's play does not start the student's card, and a touch on the board makes no sound", async ({ page, browser, baseURL }) => {
   test.setTimeout(60_000)
   // The card, put on the board the way the Drive picker does.
   await signIn(page, 'teacher')
@@ -104,14 +104,26 @@ test("the teacher's play on an audio card plays for the student", async ({ page,
     await openBoard(page, 'teacher')
     await openBoard(student, 'student')
 
+    // The student touches the board, then the teacher plays: silence at the student's.
+    await student.mouse.click(900, 600)
     await page.locator('.board-audio .audio-play').click()
     await expect.poll(() => playing(page)).toBe(true)
-    await expect.poll(() => playing(student), { message: "the teacher's play did not reach the student" }).toBe(true)
+    await student.waitForTimeout(1500)
+    expect(await playing(student), "the teacher's play started the student's card").toBe(false)
+    await expect(student.locator('.board-audio .audio-play')).toHaveAttribute('aria-label', 'Play')
+    await expect(student.locator('.audio-listen')).toHaveCount(0)
 
+    // The student plays it alone; the teacher's pause does not stop it.
+    await student.locator('.board-audio .audio-play').click()
+    await expect.poll(() => playing(student)).toBe(true)
     await page.locator('.board-audio .audio-play').click()
-    await expect.poll(() => playing(student), { message: "the teacher's pause did not reach the student" }).toBe(false)
+    await expect.poll(() => playing(page)).toBe(false)
+    await student.waitForTimeout(1000)
+    expect(await playing(student), "the teacher's pause stopped the student's card").toBe(true)
 
-    // The student's own play is theirs alone.
+    // And the student's own play does not start the teacher's.
+    await student.locator('.board-audio .audio-play').click()
+    await expect.poll(() => playing(student)).toBe(false)
     await student.locator('.board-audio .audio-play').click()
     await expect.poll(() => playing(student)).toBe(true)
     await page.waitForTimeout(1000)
@@ -120,95 +132,6 @@ test("the teacher's play on an audio card plays for the student", async ({ page,
     await context.close()
     // The other checks use this board too.
     socket.emit('board:delete', 'e2e-track')
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    socket.close()
-  }
-})
-
-// Galina, 2026-12-01: in a lesson held outside the platform's call one student
-// heard the teacher's ▶ and the other did not — a browser does not start a
-// sound on a page nobody has touched. Now any first touch is enough, and
-// without one a big «Tap to listen» appears at the top of the screen.
-//
-// Playwright's own page reads count as touches in Chrome, so the strictest
-// real rule — an iPhone's — is put in its place: a sound starts only inside a
-// real press, or on a player that a press has started before.
-const IPHONE_AUDIO_RULE = () => {
-  let pressing = false
-  for (const name of ['pointerup', 'touchend', 'click', 'keydown']) {
-    window.addEventListener(name, (e) => { if (e.isTrusted) { pressing = true; setTimeout(() => { pressing = false }, 0) } }, true)
-  }
-  const unlocked = new WeakSet()
-  const play = HTMLMediaElement.prototype.play
-  HTMLMediaElement.prototype.play = function () {
-    if (pressing) unlocked.add(this)
-    else if (!this.muted && !unlocked.has(this)) return Promise.reject(new DOMException('play() needs a press', 'NotAllowedError'))
-    return play.call(this)
-  }
-}
-
-test("an untouched student page gets «Tap to listen»; after any touch the teacher's play just plays", async ({ page, browser, baseURL }) => {
-  test.setTimeout(90_000)
-  await signIn(page, 'teacher')
-  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join('; ')
-  const socket = io(`http://localhost:${API_PORT}`, { transports: ['websocket'], extraHeaders: { cookie } })
-  await new Promise((resolve, reject) => { socket.once('connect', resolve); socket.once('connect_error', reject) })
-  await new Promise((resolve) => socket.emit('board:open', seed.boardId, {}, resolve))
-  socket.emit('board:add', { id: 'e2e-touch', type: 'audio', color: '#000000', width: 1, x: 120, y: 220, w: 360, h: 112, src: SRC, name: 'SO_U07_R03.wav' })
-  await new Promise((resolve) => setTimeout(resolve, 500))
-
-  const context = await browser.newContext({ baseURL, viewport: page.viewportSize() })
-  await context.addInitScript(IPHONE_AUDIO_RULE)
-  // The board opened straight from its link, nothing pressed on it yet.
-  const untouchedBoard = async () => {
-    const tab = await context.newPage()
-    await serveTrack(tab)
-    await tab.goto(`/classroom/${seed.rooms.student}?board=${seed.boardId}`)
-    await expect(tab.locator('.board-audio .audio-play')).toBeEnabled()
-    return tab
-  }
-  const teacherPlay = () => page.locator('.board-audio .audio-play').click()
-  try {
-    await openBoard(page, 'teacher')
-    const login = await context.newPage()
-    await signIn(login, 'student')
-    await login.close()
-
-    // 1. Nothing pressed: the browser refuses, the big button shows and plays.
-    let student = await untouchedBoard()
-    const blockedLine = student.waitForRequest((r) => r.url().includes('/api/diag') && (r.postData() ?? '').includes('audio.blocked'))
-    blockedLine.catch(() => {})
-    await teacherPlay()
-    await expect(student.locator('.audio-listen'), 'no «Tap to listen» on an untouched page').toBeVisible()
-    await expect(student.locator('.audio-listen')).toContainText('SO_U07_R03.wav')
-    expect(await playing(student)).toBe(false)
-    await blockedLine
-    await page.waitForTimeout(1500)
-    await student.locator('.audio-listen').click()
-    await expect.poll(() => playing(student)).toBe(true)
-    await expect(student.locator('.audio-listen')).toHaveCount(0)
-    // It joined the teacher where the recording was, not at the start.
-    expect(await student.locator('.board-audio audio').evaluate((a) => a.currentTime)).toBeGreaterThan(1)
-    await teacherPlay()
-    await expect.poll(() => playing(student)).toBe(false)
-    await student.close()
-
-    // 2. One press anywhere on the board, then the teacher's ▶ plays by itself.
-    student = await untouchedBoard()
-    await page.locator('.board-audio .audio-wave').click({ position: { x: 2, y: 15 } }) // the teacher back to the start
-    await student.mouse.click(900, 600)
-    await student.waitForTimeout(800)
-    // The press made no sound and left the card as it was.
-    expect(await student.locator('.board-audio audio').evaluate((a) => ({ paused: a.paused, muted: a.muted }))).toEqual({ paused: true, muted: false })
-    await expect(student.locator('.board-audio .audio-play')).toHaveAttribute('aria-label', 'Play')
-    await teacherPlay()
-    await expect.poll(() => playing(student), { message: "the teacher's play did not start after a press" }).toBe(true)
-    await expect(student.locator('.audio-listen')).toHaveCount(0)
-    expect(await student.locator('.board-audio audio').evaluate((a) => a.muted)).toBe(false)
-    await teacherPlay()
-  } finally {
-    await context.close()
-    socket.emit('board:delete', 'e2e-touch')
     await new Promise((resolve) => setTimeout(resolve, 500))
     socket.close()
   }
