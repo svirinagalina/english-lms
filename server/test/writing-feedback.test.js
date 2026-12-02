@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { io } from 'socket.io-client'
 import { migrate, seed, startServer, signedIn, prisma, PASSWORD } from './helpers.js'
-import { answerText } from '../src/writingFeedback.js'
+import { answerText, shapeFeedback } from '../src/writingFeedback.js'
 
 const ESSAY =
   'Some people think that childrens should learn foreign languages at primary school. In my opinion this is a good idea, ' +
@@ -138,6 +138,7 @@ test('the teacher gets the analysis on the IELTS scale; the student\'s socket he
     ['finish school', 'complete their schooling', 'before they finish school']
   ])
   assert.match(aiRequests[0].body.system, /collocation/)
+  assert.match(aiRequests[0].body.system, /EVERY text the learner wrote/)
   assert.equal(result.summary, AI_ANSWER.summary)
 
   await new Promise((resolve) => setTimeout(resolve, 300))
@@ -223,4 +224,35 @@ test('the learner\'s own text is judged, not the teacher\'s suggestions; an essa
   const teacherId = 'teacher-id'
   assert.equal(answerText([{ text: ESSAY, kind: 'base' }, { text: ' Finally.', kind: 'ins', author: teacherId }]), ESSAY)
   assert.equal(answerText([{ text: 'Hi. ', kind: 'base' }, { text: 'Ho.', kind: 'del', author: teacherId }, { text: ESSAY, kind: 'ins', author: teacherId }]), `Hi. ${ESSAY}`)
+})
+
+// Galina, 2026-12-02: a Task 1 report under a Task 2 essay in the same tab got
+// no marks at all. Marks now cover every text of the learner, and the limits
+// leave room for two answers.
+test('marks in both answers of one document are kept, up to 60 mistakes and 30 rewrites', () => {
+  const report = 'The diagram show how bamboo fabric is made. People usually use a machete in a big plantation. Then the strips is crushed.'
+  const essay = 'There is an opinion that tall buildings is the best way. In my view they kill the old style of cities. Also, they is not comfortable.'
+  const text = `${essay}\n\n${report}`
+  const filler = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
+  const full = `${text}\n\n${filler}`
+  const mistakes = [
+    { quote: 'buildings is', context: 'tall buildings is the', fix: 'buildings are', why: 'Согласование.', kind: 'grammar', level: 'error' },
+    { quote: 'diagram show', context: 'The diagram show how', fix: 'diagram shows', why: '-s.', kind: 'grammar', level: 'error' },
+    { quote: 'strips is', context: 'the strips is crushed', fix: 'strips are', why: 'Множественное.', kind: 'grammar', level: 'error' },
+    ...Array.from({ length: 48 }, (_, i) => ({ quote: `word${i}`, context: '', fix: `term${i}`, why: '', kind: 'vocabulary', level: 'better' }))
+  ]
+  const academic = [
+    { quote: 'There is an opinion that', context: '', fix: 'It is often argued that', why: '' },
+    { quote: 'People usually use a machete', context: '', fix: 'A machete is used', why: '' },
+    { quote: 'big', context: 'in a big plantation', fix: 'large', why: '' }
+  ]
+  const out = shapeFeedback('ielts2', { score: 6, criteria: [], summary: '', mistakes, academic, improve: [] }, full)
+  assert.equal(out.mistakes.length, 51)
+  assert.deepEqual(out.mistakes.slice(0, 3).map((m) => m.fix), ['buildings are', 'diagram shows', 'strips are'])
+  assert.deepEqual(out.academic.map((a) => a.fix), ['It is often argued that', 'A machete is used', 'large'])
+  const many = Array.from({ length: 80 }, (_, i) => ({ quote: `word${i}`, context: '', fix: `x${i}`, why: '', kind: 'grammar', level: 'error' }))
+  const rewrites = many.map(({ kind, level, ...m }) => m)
+  const capped = shapeFeedback('ielts2', { score: 6, criteria: [], summary: '', mistakes: many.slice(0, 70), academic: rewrites.slice(70), improve: [] }, full)
+  assert.equal(capped.mistakes.length, 60)
+  assert.equal(shapeFeedback('ielts2', { score: 6, criteria: [], summary: '', mistakes: [], academic: rewrites, improve: [] }, full).academic.length, 30)
 })

@@ -61,23 +61,26 @@ const RUBRIC = {
 
 const SYSTEM =
   'You are an experienced examiner giving a teacher instant feedback on a practice answer of a Russian-speaking learner of English. ' +
-  'Only the teacher reads this. The document may start with the task statement (for TOEFL: the professor\'s question and the classmates\' ' +
-  'posts) or contain the teacher\'s notes: find the learner\'s own answer and judge only it; with no task statement, infer the topic from ' +
-  'the answer. ' +
+  'Only the teacher reads this. The document may hold task statements (for TOEFL: the professor\'s question and the classmates\' ' +
+  'posts), the teacher\'s notes and MORE THAN ONE text the learner wrote — for example an IELTS Task 1 report on a chart and a Task 2 ' +
+  'essay one after the other. `score`, `criteria`, `improve` and `summary` judge the learner\'s answer for the exam below (when several ' +
+  'texts fit it, the longest; when none clearly does, the learner\'s main text); with no task statement, infer the topic from the answer. ' +
+  '`mistakes` and `academic` are different: they cover EVERY text the learner wrote in the document, each answer from its first sentence ' +
+  'to its last, whatever exam it is for — never the task statements or the teacher\'s notes. ' +
   'The teacher sees `mistakes` and `academic` underlined in the text itself, with the fix on hover, so each one must point at an exact ' +
   'spot: `quote` is the SHORTEST fragment that has to change, copied character for character from the learner\'s text (same spelling, ' +
   'case and punctuation; for a missing word, quote the word or words around the gap); `context` is that quote with two to four words ' +
   'around it, also copied exactly, so the spot can be found when the quote occurs more than once; `fix` is what replaces `quote` — ' +
   'only that fragment, so that putting `fix` in place of `quote` gives the corrected sentence; `why`: in Russian, a few words (up to 8). ' +
-  '`mistakes`: go through the answer sentence by sentence and list EVERY problem with grammar and vocabulary, in the order they occur ' +
-  '(up to 40). `level` "error" — it is wrong: grammar (tense, agreement, articles, prepositions, plurals, word order, verb forms), ' +
+  '`mistakes`: go through every text of the learner sentence by sentence and list EVERY problem with grammar and vocabulary, in the ' +
+  'order they occur in the document (up to 60). `level` "error" — it is wrong: grammar (tense, agreement, articles, prepositions, plurals, word order, verb forms), ' +
   'vocabulary (wrong word or word form), collocation (wrong collocations and idioms: "do a mistake" → "make a mistake", "in the same ' +
   'time" → "at the same time", "strong rain" → "heavy rain", "on my opinion" → "in my opinion"), spelling, punctuation. `level` ' +
   '"better" — not wrong, but a weak choice that an examiner notices: imprecise, repetitive or too simple words, unnatural collocations ' +
   'and idioms, with a precise, natural alternative. `kind`: one of grammar, vocabulary, collocation, spelling, punctuation. A matter of ' +
   'taste is not a mistake; a fix must change something. ' +
   '`academic`: the same text rewritten towards the most formal academic register an examiner rewards — every phrase that is correct ' +
-  'but conversational, personal or vague (up to 20, in order): phrasal verbs and everyday words → precise formal ones (get → obtain, ' +
+  'but conversational, personal or vague, in every text of the learner (up to 30, in order): phrasal verbs and everyday words → precise formal ones (get → obtain, ' +
   'find out → discover, a lot of → a considerable number of, kids → children, big → substantial, show → demonstrate), contractions → ' +
   'full forms, emotional or chatty phrasing → impersonal and hedged ("I think" → "it could be argued that", "everybody knows" → "it is ' +
   'widely acknowledged"), simple linking → academic linking ("Also," → "Furthermore,", "But" → "However,", "So" → "Consequently,"), ' +
@@ -100,8 +103,11 @@ const FeedbackSchema = z.object({
 })
 
 export const MISTAKE_KINDS = ['grammar', 'vocabulary', 'collocation', 'spelling', 'punctuation']
-const MAX_MISTAKES = 40
-const MAX_ACADEMIC = 20
+// Room for two answers in one document (Galina, 2026-12-02: a Task 1 report
+// under a Task 2 essay got no marks at all — «надо проверки ии во всех
+// текстах документа»).
+const MAX_MISTAKES = 60
+const MAX_ACADEMIC = 30
 
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
@@ -175,7 +181,7 @@ export async function analyseWriting({ task, text }) {
   const ask = () => structured({
     name: 'writing_feedback',
     schema: FeedbackSchema,
-    maxTokens: 8000,
+    maxTokens: 12000, // two answers in one document can carry twice the marks
     temperature: 0, // the same text should get the same score
     timeout: TRY_MS,
     system: `${SYSTEM}\n\n${rubric}`,
