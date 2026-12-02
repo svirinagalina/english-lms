@@ -60,15 +60,40 @@ const dedupe = (elements) => [...new Map(elements.map((item) => [item.id, item])
 
 // Decoded images by src, so drawElement stays synchronous. A missing entry
 // triggers a load and a repaint once it arrives.
-const imageCache = new Map()
+// A failed load is tried again (1 s, 3 s, 8 s, 20 s, then every minute).
+// It used to stay failed until the page was reloaded, so a picture cut off
+// on its way through the relay (Caddy logs dozens of such downloads a day
+// since mid-November) was an empty frame on one screen while the other side
+// saw it — a teacher's pictures «disappeared» at the students' (2026-12-02).
+const imageCache = new Map() // src → { image, failures, retryAt }
+const IMAGE_RETRY_MS = [1000, 3000, 8000, 20000, 60000]
 let requestRepaint = () => {}
+// A few lines in the diag log show whether retries heal it; a whole board of
+// pictures failing at once must not use up the call's diagnostics quota.
+let imageReports = 0
+const reportImage = (message, details) => { if (imageReports++ < 6) api.diag({ kind: 'board.image', message, details }) }
 
 function imageFor(src) {
-  if (imageCache.has(src)) return imageCache.get(src)
+  const cached = imageCache.get(src)
+  if (cached && !(cached.retryAt && Date.now() >= cached.retryAt)) return cached.image
+  const failures = cached?.failures ?? 0
   const image = new Image()
-  image.onload = () => requestRepaint()
-  image.src = src
-  imageCache.set(src, image)
+  const entry = { image, failures, retryAt: 0 }
+  image.onload = () => {
+    if (entry.failures) reportImage('loaded after retry', { src, failures: entry.failures })
+    requestRepaint()
+  }
+  image.onerror = () => {
+    if (!entry.failures) reportImage('failed', { src })
+    entry.failures += 1
+    const wait = IMAGE_RETRY_MS[Math.min(entry.failures - 1, IMAGE_RETRY_MS.length - 1)]
+    entry.retryAt = Date.now() + wait
+    // The repaint draws the picture again, and that asks for it again.
+    setTimeout(() => requestRepaint(), wait)
+  }
+  // A retry asks past the browser's memory of the failed copy.
+  image.src = failures ? `${src}?retry=${failures}` : src
+  imageCache.set(src, entry)
   return image
 }
 
