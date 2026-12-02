@@ -1,13 +1,16 @@
-// The AI feedback panel of Writing (2026-11-28): staff get the analysis, a
-// student never does — not over HTTP, not over the document's socket. The AI
-// is a fake Messages API on a local port (ANTHROPIC_BASE_URL), so the real
-// provider code runs without a key or a network.
+// The AI check of Writing (2026-11-28; since 2026-12-02 marks only): staff
+// get grammar, vocabulary and spelling mistakes and more academic wordings
+// for every text of the learner in the document, a student never does — not
+// over HTTP, not over the document's socket. The AI is a fake Messages API on
+// a local port (ANTHROPIC_BASE_URL), so the real provider code runs without a
+// key or a network.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import { createHash } from 'node:crypto'
 import { io } from 'socket.io-client'
 import { migrate, seed, startServer, signedIn, prisma, PASSWORD } from './helpers.js'
-import { answerText, shapeFeedback } from '../src/writingFeedback.js'
+import { CHECK_VERSION, answerText, shapeMarks } from '../src/writingFeedback.js'
 
 const ESSAY =
   'Some people think that childrens should learn foreign languages at primary school. In my opinion this is a good idea, ' +
@@ -15,31 +18,24 @@ const ESSAY =
   'them more time to reach a high level before they finish school.'
 
 // What the fake AI answers: a quote that is not in the text, a "fix"
-// identical to its quote and a repeated spot, all of which must be dropped; a
-// context that is not in the text is dropped, the quote kept; an unknown kind
-// becomes grammar.
+// identical to its quote, a repeated spot and a punctuation mistake, all of
+// which must be dropped; a context that is not in the text is dropped, the
+// quote kept; a collocation is vocabulary, an unknown kind grammar.
 const AI_ANSWER = {
-  score: 6,
-  criteria: [
-    { name: 'Task Response', score: 6, comment: 'Позиция ясна, но аргументы короткие.' },
-    { name: 'Coherence and Cohesion', score: 7, comment: 'Логично.' },
-    { name: 'Lexical Resource', score: 6, comment: 'Словарь простой.' },
-    { name: 'Grammatical Range and Accuracy', score: 7, comment: 'Мелкие ошибки.' }
-  ],
-  summary: 'Хорошее начало, но эссе слишком короткое.',
   mistakes: [
-    { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число.', kind: 'grammar', level: 'error' },
-    { quote: 'early start give', context: 'Moreover, early start give them', fix: 'an early start gives', why: 'Артикль и -s.', kind: 'Grammar', level: 'error' },
-    { quote: 'reach a high level', context: 'to reach a high level of something', fix: 'attain a high level', why: 'Точнее.', kind: 'collocation', level: 'better' },
-    { quote: 'words that are not there', context: '', fix: 'something', why: 'Нет в тексте.', kind: 'grammar', level: 'error' },
-    { quote: 'they are not afraid', context: 'and they are not afraid', fix: 'they are not afraid', why: 'Ничего не меняет.', kind: 'grammar', level: 'error' },
-    { quote: 'childrens', context: 'think that childrens should', fix: 'kids', why: 'Повтор.', kind: 'odd', level: 'error' }
+    { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число.', kind: 'grammar' },
+    { quote: 'early start give', context: 'Moreover, early start give them', fix: 'an early start gives', why: 'Артикль и -s.', kind: 'Grammar' },
+    { quote: 'reach a high level', context: 'to reach a high level of something', fix: 'attain a high level', why: 'Точнее.', kind: 'collocation' },
+    { quote: 'words that are not there', context: '', fix: 'something', why: 'Нет в тексте.', kind: 'grammar' },
+    { quote: 'they are not afraid', context: 'and they are not afraid', fix: 'they are not afraid', why: 'Ничего не меняет.', kind: 'grammar' },
+    { quote: 'childrens', context: 'think that childrens should', fix: 'kids', why: 'Повтор.', kind: 'odd' },
+    { quote: 'In my opinion this', context: '', fix: 'In my opinion, this', why: 'Запятая.', kind: 'punctuation' },
+    { quote: 'foreign languages', context: '', fix: 'foreign language', why: 'Странно.', kind: 'whatever' }
   ],
   academic: [
     { quote: 'a good idea', context: 'this is a good idea,', fix: 'a beneficial approach', why: 'точнее и формальнее' },
     { quote: 'finish school', context: 'before they finish school', fix: 'complete their schooling', why: 'формальнее' }
-  ],
-  improve: [{ point: 'Добавьте второй аргумент с примером.', example: 'For instance, …' }]
+  ]
 }
 
 let server, school, ai, teacher, teacher2, partner, student, teacherB
@@ -105,49 +101,51 @@ const url = (key) => `/api/writing-feedback?key=${encodeURIComponent(key)}`
 test('a student gets 403 and the AI is never asked', async () => {
   const key = school.rooms.student.id
   assert.equal((await student.get(url(key))).status, 403)
-  assert.equal((await student.post('/api/writing-feedback', { key, task: 'ielts2' })).status, 403)
+  assert.equal((await student.post('/api/writing-feedback', { key })).status, 403)
   assert.equal(aiRequests.length, 0)
 })
 
-test('the teacher gets the analysis on the IELTS scale; the student\'s socket hears nothing of it', async () => {
+test('the teacher gets the marks for every text, nothing else; the student\'s socket hears nothing of it', async () => {
   const key = school.rooms.student.id
   const watcher = await socketOf(school.people.student)
   const heard = []
   watcher.onAny((event, ...args) => heard.push([event, JSON.stringify(args)]))
   await emit(watcher, 'doc:open', key, {})
 
-  const res = await teacher.post('/api/writing-feedback', { key, task: 'ielts2' })
+  const res = await teacher.post('/api/writing-feedback', { key })
   assert.equal(res.status, 200, JSON.stringify(res.body))
   assert.equal(aiRequests.length, 1)
   assert.match(aiRequests[0].url, /\/v1\/messages/)
-  assert.match(aiRequests[0].body.system, /IELTS Writing Task 2/)
+  const { system } = aiRequests[0].body
+  assert.match(system, /EVERY text the learner wrote/)
+  assert.match(system, /spelling/)
+  assert.match(system, /academic/)
+  assert.doesNotMatch(system, /IELTS Writing Task|band|score/i)
   assert.match(JSON.stringify(aiRequests[0].body.messages), /childrens should learn/)
 
   const { result } = res.body
-  assert.equal(res.body.task, 'ielts2')
   assert.equal(res.body.fresh, true)
-  assert.equal(result.score, 6.5) // (6 + 7 + 6 + 7) / 4
-  assert.deepEqual(result.criteria.map((c) => [c.short, c.score]), [['TR', 6], ['CC', 7], ['LR', 6], ['GRA', 7]])
+  assert.deepEqual(Object.keys(result).sort(), ['academic', 'mistakes', 'version', 'words'])
+  assert.equal(result.version, CHECK_VERSION)
   assert.deepEqual(result.mistakes, [
-    { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число.', kind: 'grammar', level: 'error' },
-    { quote: 'early start give', context: 'Moreover, early start give them', fix: 'an early start gives', why: 'Артикль и -s.', kind: 'grammar', level: 'error' },
-    { quote: 'reach a high level', context: '', fix: 'attain a high level', why: 'Точнее.', kind: 'collocation', level: 'better' }
+    { quote: 'childrens', context: 'think that childrens should', fix: 'children', why: 'children — уже множественное число.', kind: 'grammar' },
+    { quote: 'early start give', context: 'Moreover, early start give them', fix: 'an early start gives', why: 'Артикль и -s.', kind: 'grammar' },
+    { quote: 'reach a high level', context: '', fix: 'attain a high level', why: 'Точнее.', kind: 'vocabulary' },
+    { quote: 'foreign languages', context: '', fix: 'foreign language', why: 'Странно.', kind: 'grammar' }
   ])
   assert.deepEqual(result.academic.map((a) => [a.quote, a.fix, a.context]), [
     ['a good idea', 'a beneficial approach', 'this is a good idea,'],
     ['finish school', 'complete their schooling', 'before they finish school']
   ])
-  assert.match(aiRequests[0].body.system, /collocation/)
-  assert.match(aiRequests[0].body.system, /EVERY text the learner wrote/)
-  assert.equal(result.summary, AI_ANSWER.summary)
 
   await new Promise((resolve) => setTimeout(resolve, 300))
   watcher.close()
-  assert.ok(!heard.some(([, payload]) => payload.includes(AI_ANSWER.summary) || payload.includes('mistakes')), JSON.stringify(heard))
+  assert.ok(!heard.some(([, payload]) => payload.includes('beneficial') || payload.includes('mistakes')), JSON.stringify(heard))
 })
 
 test('the same text is not sent again, and the teacher\'s corrections do not count as a new text', async () => {
   const key = school.rooms.student.id
+  // A page opened before the exams were dropped still sends one: ignored.
   const again = await teacher.post('/api/writing-feedback', { key, task: 'ielts2' })
   assert.equal(again.status, 200)
   assert.equal(again.body.fresh, true)
@@ -163,25 +161,24 @@ test('the same text is not sent again, and the teacher\'s corrections do not cou
     { text: ESSAY.slice('Some people think that childrens'.length), kind: 'base' }
   ])
   await new Promise((resolve) => setTimeout(resolve, 300))
-  const corrected = await teacher.post('/api/writing-feedback', { key, task: 'ielts2' })
+  const corrected = await teacher.post('/api/writing-feedback', { key })
   assert.equal(corrected.body.fresh, true)
   assert.equal(aiRequests.length, 1)
 
-  // The learner writes on: a new text, but too soon after the last analysis.
+  // The learner writes on: a new text, but too soon after the last check.
   socket.emit('doc:update', [{ text: `${ESSAY} Finally, it is fun.`, kind: 'base' }])
   await new Promise((resolve) => setTimeout(resolve, 300))
-  const soon = await teacher.post('/api/writing-feedback', { key, task: 'ielts2' })
+  const soon = await teacher.post('/api/writing-feedback', { key })
   assert.equal(soon.body.state, 'wait')
   assert.ok(soon.body.retryAfter > 0 && soon.body.retryAfter <= 20_000)
   assert.equal(soon.body.fresh, false)
   assert.equal(aiRequests.length, 1)
   socket.close()
 
-  // What is stored is read back, with the exam chosen for this document.
+  // What is stored is read back.
   const stored = await teacher.get(url(key))
   assert.equal(stored.status, 200)
-  assert.equal(stored.body.task, 'ielts2')
-  assert.equal(stored.body.result.score, 6.5)
+  assert.equal(stored.body.result.mistakes.length, 4)
   assert.equal(stored.body.fresh, false)
 })
 
@@ -189,70 +186,78 @@ test('the partner reads but cannot ask; other teachers and other schools see not
   const key = school.rooms.student.id
   const read = await partner.get(url(key))
   assert.equal(read.status, 200)
-  assert.equal(read.body.result.score, 6.5)
-  assert.equal((await partner.post('/api/writing-feedback', { key, task: 'toefl' })).status, 403)
+  assert.equal(read.body.result.mistakes.length, 4)
+  assert.equal((await partner.post('/api/writing-feedback', { key })).status, 403)
 
   for (const [who, client] of [['teacher2', teacher2], ['teacherB', teacherB]]) {
     assert.equal((await client.get(url(key))).status, 404, who)
-    assert.equal((await client.post('/api/writing-feedback', { key, task: 'ielts2' })).status, 404, who)
+    assert.equal((await client.post('/api/writing-feedback', { key })).status, 404, who)
   }
   assert.equal(aiRequests.length, 1)
 })
 
-test('TOEFL Academic Discussion: 0–5 and the 1–6 band, no criteria; a short text is not sent', async () => {
-  const hw = await prisma.homeworkDoc.create({ data: { classroomId: school.rooms.student.id, title: 'Discussion', runs: [{ text: ESSAY, kind: 'base' }] } })
+// Galina, 2026-12-02: after the change the panel still showed the old exam
+// check — the text had not changed, so the stored analysis came back.
+test('an old exam check of the very same text is not shown and is done again; a short text is not sent', async () => {
+  const hw = await prisma.homeworkDoc.create({ data: { classroomId: school.rooms.student.id, title: 'Essay and chart', runs: [{ text: ESSAY, kind: 'base' }] } })
   const key = `hw:${hw.id}`
-  const res = await teacher.post('/api/writing-feedback', { key, task: 'toefl' })
+  await prisma.writingFeedback.create({
+    data: {
+      key,
+      task: 'ielts2',
+      textHash: createHash('sha256').update(`ielts2\n${ESSAY}`).digest('hex'),
+      result: { task: 'ielts2', score: 6.5, criteria: [], summary: 'Старый разбор', mistakes: [], academic: [], improve: [] }
+    }
+  })
+  const before = await teacher.get(url(key))
+  assert.equal(before.body.result, null)
+  assert.equal(JSON.stringify(before.body).includes('Старый разбор'), false)
+
+  const res = await teacher.post('/api/writing-feedback', { key })
   assert.equal(res.status, 200, JSON.stringify(res.body))
   assert.equal(aiRequests.length, 2)
-  assert.match(aiRequests[1].body.system, /Academic Discussion/)
-  // A ~50-word answer is capped at 2.5 however clean (toeflScoring lengthCap).
-  assert.equal(res.body.result.score, 2.5)
-  assert.equal(res.body.result.band, 3.5)
-  assert.deepEqual(res.body.result.criteria, [])
-  assert.equal((await teacher.get(url(key))).body.task, 'toefl')
+  assert.equal(res.body.result.version, CHECK_VERSION)
+  assert.equal(res.body.result.mistakes.length, 4)
+  assert.equal((await prisma.writingFeedback.findUnique({ where: { key } })).task, CHECK_VERSION)
 
   const short = await prisma.homeworkDoc.create({ data: { classroomId: school.rooms.student.id, title: 'Short', runs: [{ text: 'I agree with Anna.', kind: 'base' }] } })
-  const tiny = await teacher.post('/api/writing-feedback', { key: `hw:${short.id}`, task: 'ielts1' })
+  const tiny = await teacher.post('/api/writing-feedback', { key: `hw:${short.id}` })
   assert.equal(tiny.status, 200)
   assert.equal(tiny.body.state, 'short')
   assert.equal(tiny.body.result, null)
   assert.equal(aiRequests.length, 2)
 })
 
-test('the learner\'s own text is judged, not the teacher\'s suggestions; an essay the teacher pasted in is judged as it reads', () => {
+test('the learner\'s own text is checked, not the teacher\'s suggestions; an essay the teacher pasted in is checked as it reads', () => {
   const teacherId = 'teacher-id'
   assert.equal(answerText([{ text: ESSAY, kind: 'base' }, { text: ' Finally.', kind: 'ins', author: teacherId }]), ESSAY)
   assert.equal(answerText([{ text: 'Hi. ', kind: 'base' }, { text: 'Ho.', kind: 'del', author: teacherId }, { text: ESSAY, kind: 'ins', author: teacherId }]), `Hi. ${ESSAY}`)
 })
 
 // Galina, 2026-12-02: a Task 1 report under a Task 2 essay in the same tab got
-// no marks at all. Marks now cover every text of the learner, and the limits
-// leave room for two answers.
-test('marks in both answers of one document are kept, up to 60 mistakes and 30 rewrites', () => {
+// no marks at all. Marks cover every text of the learner, with room for several.
+test('marks in both texts of one document are kept, up to 60 mistakes and 40 rewrites', () => {
   const report = 'The diagram show how bamboo fabric is made. People usually use a machete in a big plantation. Then the strips is crushed.'
   const essay = 'There is an opinion that tall buildings is the best way. In my view they kill the old style of cities. Also, they is not comfortable.'
-  const text = `${essay}\n\n${report}`
-  const filler = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
-  const full = `${text}\n\n${filler}`
+  const filler = Array.from({ length: 90 }, (_, i) => `word${i}`).join(' ')
+  const full = `${essay}\n\n${report}\n\n${filler}`
   const mistakes = [
-    { quote: 'buildings is', context: 'tall buildings is the', fix: 'buildings are', why: 'Согласование.', kind: 'grammar', level: 'error' },
-    { quote: 'diagram show', context: 'The diagram show how', fix: 'diagram shows', why: '-s.', kind: 'grammar', level: 'error' },
-    { quote: 'strips is', context: 'the strips is crushed', fix: 'strips are', why: 'Множественное.', kind: 'grammar', level: 'error' },
-    ...Array.from({ length: 48 }, (_, i) => ({ quote: `word${i}`, context: '', fix: `term${i}`, why: '', kind: 'vocabulary', level: 'better' }))
+    { quote: 'buildings is', context: 'tall buildings is the', fix: 'buildings are', why: 'Согласование.', kind: 'grammar' },
+    { quote: 'diagram show', context: 'The diagram show how', fix: 'diagram shows', why: '-s.', kind: 'grammar' },
+    { quote: 'strips is', context: 'the strips is crushed', fix: 'strips are', why: 'Множественное.', kind: 'grammar' },
+    ...Array.from({ length: 48 }, (_, i) => ({ quote: `word${i}`, context: '', fix: `term${i}`, why: '', kind: 'vocabulary' }))
   ]
   const academic = [
     { quote: 'There is an opinion that', context: '', fix: 'It is often argued that', why: '' },
     { quote: 'People usually use a machete', context: '', fix: 'A machete is used', why: '' },
     { quote: 'big', context: 'in a big plantation', fix: 'large', why: '' }
   ]
-  const out = shapeFeedback('ielts2', { score: 6, criteria: [], summary: '', mistakes, academic, improve: [] }, full)
+  const out = shapeMarks({ mistakes, academic }, full)
   assert.equal(out.mistakes.length, 51)
   assert.deepEqual(out.mistakes.slice(0, 3).map((m) => m.fix), ['buildings are', 'diagram shows', 'strips are'])
   assert.deepEqual(out.academic.map((a) => a.fix), ['It is often argued that', 'A machete is used', 'large'])
-  const many = Array.from({ length: 80 }, (_, i) => ({ quote: `word${i}`, context: '', fix: `x${i}`, why: '', kind: 'grammar', level: 'error' }))
-  const rewrites = many.map(({ kind, level, ...m }) => m)
-  const capped = shapeFeedback('ielts2', { score: 6, criteria: [], summary: '', mistakes: many.slice(0, 70), academic: rewrites.slice(70), improve: [] }, full)
-  assert.equal(capped.mistakes.length, 60)
-  assert.equal(shapeFeedback('ielts2', { score: 6, criteria: [], summary: '', mistakes: [], academic: rewrites, improve: [] }, full).academic.length, 30)
+  const many = Array.from({ length: 90 }, (_, i) => ({ quote: `word${i}`, context: '', fix: `x${i}`, why: '', kind: 'spelling' }))
+  const rewrites = many.map(({ kind, ...m }) => m)
+  assert.equal(shapeMarks({ mistakes: many.slice(0, 70), academic: [] }, full).mistakes.length, 60)
+  assert.equal(shapeMarks({ mistakes: [], academic: rewrites }, full).academic.length, 40)
 })

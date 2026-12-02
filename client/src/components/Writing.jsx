@@ -77,8 +77,8 @@ function answerText(runs) {
 // (`context`), searched the way the analysis reads the text (answerText): the
 // learner's own words, ignoring case and how the spaces are written. A spot
 // the teacher already struck or rewrote is not marked again, and marks never
-// overlap — a mistake wins over a better word, both over academic style.
-const MARK_ORDER = { fix: 0, better: 1, style: 2 }
+// overlap — a mistake wins over a more academic wording.
+const MARK_ORDER = { fix: 0, style: 1 }
 const WORDLIKE = /[A-Za-z0-9'’]/
 function locateMarks(runs, marks) {
   if (!marks.length) return []
@@ -135,12 +135,8 @@ function locateMarks(runs, marks) {
   return out.sort((a, b) => a.start - b.start)
 }
 
-const KIND_LABELS = { grammar: 'Grammar', vocabulary: 'Word choice', collocation: 'Collocation / idiom', spelling: 'Spelling', punctuation: 'Punctuation' }
-const markLabel = (mark) => {
-  if (mark.type === 'style') return 'Academic style'
-  if (mark.type === 'better') return mark.kind === 'collocation' ? 'Better: collocation / idiom' : 'Better word'
-  return KIND_LABELS[mark.kind] ?? 'Mistake'
-}
+const KIND_LABELS = { grammar: 'Grammar', vocabulary: 'Vocabulary', spelling: 'Spelling' }
+const markLabel = (mark) => (mark.type === 'style' ? 'More academic' : KIND_LABELS[mark.kind] ?? 'Mistake')
 
 // New text continues the heading/highlight of the text it's typed into.
 function inheritedStyle(runs, start, end, text) {

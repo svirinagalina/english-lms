@@ -7,7 +7,7 @@ import { requireAuth, requireRole } from '../auth.js'
 import { accessibleClassroom } from './classrooms.js'
 import { HOMEWORK_PREFIX, loadDocument, splitTab } from '../docStore.js'
 import { llmEnabled } from '../llm.js'
-import { MAX_CHARS, MIN_WORDS, WRITING_TASKS, analyseWriting, answerText, countWords } from '../writingFeedback.js'
+import { CHECK_VERSION, MAX_CHARS, MIN_WORDS, answerText, checkWriting, countWords } from '../writingFeedback.js'
 
 // The AI feedback panel of Writing. Staff only: a student gets 403 here, and
 // nothing of it ever goes over the document's socket. The partner reads what
@@ -15,12 +15,11 @@ import { MAX_CHARS, MIN_WORDS, WRITING_TASKS, analyseWriting, answerText, countW
 export const writingFeedbackRouter = Router()
 writingFeedbackRouter.use(requireAuth, requireRole('OWNER', 'TEACHER'))
 
-// One analysis at a time per document, and for the same exam a new one no
-// sooner than this after the last (the panel asks again by itself when the
-// learner pauses; picking another exam is answered at once).
+// One check at a time per document, and a new one no sooner than this after
+// the last (the panel asks again by itself when the learner pauses).
 const MIN_GAP_MS = 20_000
 const running = new Map() // key → promise
-const lastRun = new Map() // key + exam → time of the last request to the AI
+const lastRun = new Map() // key → time of the last request to the AI
 
 // Whoever may open the document over the socket (signaling.js docAllowed).
 async function documentAllowed(user, key) {
@@ -33,7 +32,7 @@ async function documentAllowed(user, key) {
 }
 
 const keySchema = z.string().min(1).max(200)
-const hashOf = (task, text) => createHash('sha256').update(`${task}\n${text}`).digest('hex')
+const hashOf = (text) => createHash('sha256').update(`${CHECK_VERSION}\n${text}`).digest('hex')
 
 // The document's text now, or null when it can't be opened.
 async function currentText(req, key) {
@@ -45,14 +44,18 @@ async function currentText(req, key) {
   }
 }
 
-const view = (row, text, extra = {}) => ({
-  task: row?.task ?? null,
-  result: row?.result ?? null,
-  updatedAt: row?.updatedAt ?? null,
-  fresh: Boolean(row?.result && row.textHash === hashOf(row.task, text)),
-  words: countWords(text),
-  ...extra,
-})
+// A row stored by an older kind of check (an exam score) is not shown.
+const current = (row) => (row?.task === CHECK_VERSION ? row : null)
+const view = (stored, text, extra = {}) => {
+  const row = current(stored)
+  return {
+    result: row?.result ?? null,
+    updatedAt: row?.updatedAt ?? null,
+    fresh: Boolean(row?.result && row.textHash === hashOf(text)),
+    words: countWords(text),
+    ...extra,
+  }
+}
 
 writingFeedbackRouter.get('/', async (req, res) => {
   const key = keySchema.safeParse(req.query.key)
@@ -62,24 +65,24 @@ writingFeedbackRouter.get('/', async (req, res) => {
   res.json(view(await prisma.writingFeedback.findUnique({ where: { key: key.data } }), text))
 })
 
-const postSchema = z.object({ key: keySchema, task: z.enum(WRITING_TASKS) })
+// A page opened before the exams were dropped still sends one: ignored.
+const postSchema = z.object({ key: keySchema, task: z.string().max(20).optional() })
 
-// Analyse the document for this exam, unless the stored analysis is already
-// for this very text. Choosing another exam is remembered for the document.
+// Check the document, unless the stored check is already for this very text.
 writingFeedbackRouter.post('/', async (req, res) => {
   const parsed = postSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'Invalid data' })
-  const { key, task } = parsed.data
+  const { key } = parsed.data
   const text = await currentText(req, key)
   if (text === null) return res.status(404).json({ error: 'Document not found' })
-  const hash = hashOf(task, text)
+  const hash = hashOf(text)
 
   let row = await prisma.writingFeedback.findUnique({ where: { key } })
-  if (row?.result && row.task === task && row.textHash === hash) return res.json(view(row, text))
-  if (row?.task !== task) {
-    // Another exam: the old analysis is for a different scale and goes.
-    const reset = { task, textHash: '', result: Prisma.DbNull }
-    row = await prisma.writingFeedback.upsert({ where: { key }, create: { key, ...reset }, update: reset })
+  if (current(row)?.result && row.textHash === hash) return res.json(view(row, text))
+  if (row && !current(row)) {
+    // An old exam check: it goes, so it is never shown again.
+    const reset = { task: CHECK_VERSION, textHash: '', result: Prisma.DbNull }
+    row = await prisma.writingFeedback.update({ where: { key }, data: reset })
   }
 
   const words = countWords(text)
@@ -93,12 +96,12 @@ writingFeedbackRouter.post('/', async (req, res) => {
     const now = await prisma.writingFeedback.findUnique({ where: { key } })
     return res.json(view(now, text, now?.textHash === hash ? {} : { state: 'wait', retryAfter: 3000 }))
   }
-  const since = Date.now() - (lastRun.get(`${key}\n${task}`) ?? 0)
+  const since = Date.now() - (lastRun.get(key) ?? 0)
   if (since < MIN_GAP_MS) return res.json(view(row, text, { state: 'wait', retryAfter: MIN_GAP_MS - since }))
 
-  lastRun.set(`${key}\n${task}`, Date.now())
+  lastRun.set(key, Date.now())
   if (lastRun.size > 500) for (const [k, at] of lastRun) if (Date.now() - at > MIN_GAP_MS) lastRun.delete(k)
-  const job = analyseWriting({ task, text })
+  const job = checkWriting(text)
   running.set(key, job)
   let result
   try {
@@ -111,7 +114,6 @@ writingFeedbackRouter.post('/', async (req, res) => {
   }
   if (!result) return res.status(502).json({ error: 'The AI could not analyse this text, try again' })
 
-  // Kept only if nobody chose another exam meanwhile.
-  await prisma.writingFeedback.updateMany({ where: { key, task }, data: { textHash: hash, result } })
-  res.json(view(await prisma.writingFeedback.findUnique({ where: { key } }), text))
+  const data = { task: CHECK_VERSION, textHash: hash, result }
+  res.json(view(await prisma.writingFeedback.upsert({ where: { key }, create: { key, ...data }, update: data }), text))
 })
