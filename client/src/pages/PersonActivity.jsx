@@ -110,7 +110,8 @@ export default function PersonActivity() {
               {makingBoard ? 'Creating…' : 'New board'}{lessons.classrooms.length > 1 && c.teacher ? ` · ${c.teacher}` : ''}
             </button>
           ))}
-          {user.role === 'STUDENT' && <Link className="button-link ghost" style={{ marginTop: 0 }} to={`/progress/${user.id}`}>Progress</Link>}
+          {user.role === 'STUDENT' && <Link className="button-link" style={{ marginTop: 0 }} to={`/progress/${user.id}/view`}>Student's progress</Link>}
+          {user.role === 'STUDENT' && <Link className="button-link ghost" style={{ marginTop: 0 }} to={`/progress/${user.id}`}>Teacher's report</Link>}
           {user.role !== 'STUDENT' && (me?.role === 'OWNER' || me?.role === 'PARTNER') && <Link className="button-link ghost" style={{ marginTop: 0 }} to={`/people/teachers/${user.id}`}>Lessons by month</Link>}
         </div>
       </div>

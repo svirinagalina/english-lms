@@ -93,7 +93,7 @@ function StudentDetail({ id }) {
 
       <div className="notice">
         What {report.student.name} sees on their own Progress page:
-        <Link className="ghost button-link" to={`/progress/${id}/view`}>Student's view</Link>
+        <Link className="button-link" to={`/progress/${id}/view`}>Student's progress</Link>
       </div>
 
       <section>

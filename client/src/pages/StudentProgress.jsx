@@ -8,7 +8,7 @@ import { SiteFooter } from '../components/Brand'
 
 // The student's Progress page (Galina, 2026-12-04). A student opens it from
 // the menu; teachers and admins open the same page for their student from the
-// Progress report or the cabinet («Student's view») — /progress/:id/view.
+// Progress report, the cabinet and the person page («Student's progress») — /progress/:id/view.
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : '—')
 
 function Trend({ now, before }) {

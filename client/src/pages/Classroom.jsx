@@ -425,6 +425,8 @@ export default function Classroom() {
       {isStaff && !isPersonal && classroom.student && (
         <div style={{ margin: '-6px 0 12px' }}>
           <Link className="button-link ghost" style={{ marginTop: 0 }} to={`/people/${classroom.student.id}/activity`}>Analytics: lessons, payments, practice</Link>
+          {/* The student's own Progress page, as they see it (Galina, 2026-12-04). */}
+          <Link className="button-link ghost" style={{ marginTop: 0, marginLeft: 8 }} to={`/progress/${classroom.student.id}/view`}>Student's progress</Link>
         </div>
       )}
 
@@ -587,7 +589,7 @@ export default function Classroom() {
                 </p>
               )}
               <Link className="ghost button-link" to={`/progress/${classroom.student.id}`}>Full report</Link>
-              <Link className="ghost button-link" to={`/progress/${classroom.student.id}/view`}>Student's view</Link>
+              <Link className="ghost button-link" to={`/progress/${classroom.student.id}/view`}>Student's progress</Link>
             </>
           )}
         </Panel>
