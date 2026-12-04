@@ -5,6 +5,8 @@ import Nav from '../components/Nav'
 import Panel from '../components/Panel'
 import { SiteFooter } from '../components/Brand'
 import PersonLink from '../components/PersonLink'
+import { useAuth } from '../AuthContext'
+import StudentProgress from './StudentProgress'
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : '—')
 
@@ -88,6 +90,11 @@ function StudentDetail({ id }) {
   return (
     <div className="page">
       <Nav title={report.student.name} back="/progress" />
+
+      <div className="notice">
+        What {report.student.name} sees on their own Progress page:
+        <Link className="ghost button-link" to={`/progress/${id}/view`}>Student's view</Link>
+      </div>
 
       <section>
         <div className="stat-row">
@@ -205,5 +212,8 @@ function StudentDetail({ id }) {
 
 export default function Stats() {
   const { id } = useParams()
+  const { user } = useAuth()
+  // A student's Progress is their own page (2026-12-04).
+  if (user.role === 'STUDENT') return <StudentProgress />
   return id ? <StudentDetail id={id} /> : <StudentList />
 }

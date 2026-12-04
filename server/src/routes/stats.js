@@ -233,6 +233,108 @@ statsRouter.get('/me', async (req, res) => {
   })
 })
 
+// --- The student's Progress page ---------------------------------------------
+// Galina, 2026-12-04: students see their own progress, and teachers and admins
+// open the very same page for their students («как видит студент»).
+// `me` (or one's own id) is always allowed; anyone else's only for staff who
+// can see that student.
+const LEARNED_STREAK = 4 // a word reviewed right 4 times in a row: next review in 14+ days
+
+async function progressFor(studentId, schoolId) {
+  const since = new Date(Date.now() - RECENT_DAYS * 86400000)
+  const now = new Date()
+  const [student, attempts, units, sessions, reviews, savedWords, mistakes, toefl] = await Promise.all([
+    prisma.user.findUnique({ where: { id: studentId }, select: { id: true, name: true, free: true } }),
+    prisma.attempt.findMany({ where: { studentId }, include: ATTEMPT_INCLUDE, orderBy: { createdAt: 'desc' } }),
+    prisma.unit.findMany({
+      where: { schoolId },
+      select: { id: true, title: true, _count: { select: { exercises: true } } },
+      orderBy: { position: 'asc' }
+    }),
+    prisma.session.findMany({ where: { classroom: { studentId }, counted: true }, select: { startedAt: true, endedAt: true } }),
+    prisma.cardReview.findMany({ where: { studentId }, select: { streak: true, dueAt: true } }),
+    prisma.vocabCard.count({ where: { set: { ownerId: studentId } } }),
+    prisma.lessonMistake.findMany({ where: { studentId }, select: { practicedCorrect: true } }),
+    prisma.toeflResult.findMany({
+      where: { userId: studentId },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      select: { id: true, kind: true, title: true, correct: true, total: true, band: true, createdAt: true }
+    })
+  ])
+
+  const perUnit = new Map(units.map((u) => [u.id, { id: u.id, title: u.title, total: u._count.exercises, attempts: 0, correct: 0, solved: new Set() }]))
+  const solved = new Set()
+  for (const attempt of attempts) {
+    if (attempt.correct) solved.add(attempt.exerciseId)
+    const entry = perUnit.get(attempt.exercise.unitId)
+    if (!entry) continue
+    entry.attempts++
+    if (attempt.correct) {
+      entry.correct++
+      entry.solved.add(attempt.exerciseId)
+    }
+  }
+
+  const accuracyOf = (list) => (list.length ? Math.round((list.filter((a) => a.correct).length / list.length) * 100) : null)
+  const recent = attempts.filter((a) => a.createdAt >= since)
+  const summary = await analyse(attempts, schoolId)
+  const lastLesson = sessions.reduce((latest, s) => (!latest || s.startedAt > latest ? s.startedAt : latest), null)
+
+  return {
+    student,
+    lessons: {
+      held: sessions.length,
+      minutes: sessions.reduce((sum, s) => sum + (s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0), 0),
+      last: lastLesson
+    },
+    practice: {
+      attempts: attempts.length,
+      accuracy: summary.accuracy,
+      // The last 30 days against everything before, to show the trend.
+      accuracyRecent: accuracyOf(recent),
+      accuracyBefore: accuracyOf(attempts.filter((a) => a.createdAt < since)),
+      recentAttempts: recent.length,
+      solved: solved.size,
+      exercises: units.reduce((sum, u) => sum + u._count.exercises, 0),
+      lastActive: summary.lastActive
+    },
+    units: [...perUnit.values()]
+      .filter((u) => u.attempts > 0)
+      .map((u) => ({
+        id: u.id,
+        title: u.title,
+        total: u.total,
+        solved: u.solved.size,
+        attempts: u.attempts,
+        accuracy: Math.round((u.correct / u.attempts) * 100)
+      })),
+    weakTopics: summary.weakTopics,
+    suggestions: summary.suggestions,
+    vocab: {
+      saved: savedWords,
+      studied: reviews.length,
+      learned: reviews.filter((r) => r.streak >= LEARNED_STREAK).length,
+      due: reviews.filter((r) => r.dueAt <= now).length
+    },
+    mistakes: {
+      noted: mistakes.length,
+      drilled: mistakes.filter((m) => m.practicedCorrect > 0).length
+    },
+    toefl
+  }
+}
+
+statsRouter.get('/progress/:id', async (req, res) => {
+  const self = req.params.id === 'me' || req.params.id === req.user.id
+  if (!self) {
+    if (req.user.role === 'STUDENT') return res.status(404).json({ error: 'Student not found' })
+    const ids = await visibleStudentIds(req.user)
+    if (!ids.includes(req.params.id)) return res.status(404).json({ error: 'Student not found' })
+  }
+  res.json(await progressFor(self ? req.user.id : req.params.id, req.user.schoolId))
+})
+
 // --- Activity heat map --------------------------------------------------------
 // Per day, for the last `weeks` weeks: practice attempts, lessons, words
 // saved, mistakes noted. The client draws the calendar.

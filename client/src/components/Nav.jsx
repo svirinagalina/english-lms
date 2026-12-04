@@ -65,6 +65,7 @@ export default function Nav({ title, back }) {
       { to: '/trainer', label: 'Speaking' },
       { to: '/vocabulary', label: 'Vocabulary' },
       { to: '/dictionary', label: 'Dictionary' },
+      { to: '/progress', label: 'Progress' },
       { to: '/plans', label: 'Plans' }
     )
   } else {
@@ -74,6 +75,7 @@ export default function Nav({ title, back }) {
       { to: '/trainer', label: 'Speaking' },
       { to: '/vocabulary', label: 'Vocabulary' },
       { to: '/dictionary', label: 'Dictionary' },
+      { to: '/progress', label: 'Progress' },
       // Paying is on the website: the App Store does not allow leading to
       // an outside payment from inside the app.
       ...(isNativeApp() ? [] : [{ to: '/billing', label: 'Payment' }])

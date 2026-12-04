@@ -587,6 +587,7 @@ export default function Classroom() {
                 </p>
               )}
               <Link className="ghost button-link" to={`/progress/${classroom.student.id}`}>Full report</Link>
+              <Link className="ghost button-link" to={`/progress/${classroom.student.id}/view`}>Student's view</Link>
             </>
           )}
         </Panel>

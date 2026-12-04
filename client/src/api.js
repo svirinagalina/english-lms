@@ -170,6 +170,7 @@ export const api = {
   statsStudents: () => request('/stats/students'),
   statsStudent: (id) => request(`/stats/students/${id}`),
   statsMe: () => request('/stats/me'),
+  progress: (id = 'me') => request(`/stats/progress/${id}`),
 
   assistStatus: () => request('/assist/status'),
   assist: (mode, words) => request('/assist', { method: 'POST', body: { mode, words } }),

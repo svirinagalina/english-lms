@@ -103,7 +103,12 @@ export default function StudentHome({ classrooms }) {
       <Panel
         id="student:activity"
         title="Your activity"
-        actions={billing?.trial?.reportId ? <Link className="button" to={`/report/${billing.trial.reportId}`}>Study plan</Link> : null}
+        actions={(
+          <>
+            <Link className="ghost button-link" to="/progress">My progress</Link>
+            {billing?.trial?.reportId && <Link className="button" to={`/report/${billing.trial.reportId}`}>Study plan</Link>}
+          </>
+        )}
       >
         <ActivityHeatmap />
       </Panel>

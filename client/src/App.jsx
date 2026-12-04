@@ -33,6 +33,7 @@ import Report from './pages/Report'
 import Settings from './pages/Settings'
 import Join from './pages/Join'
 import Stats from './pages/Stats'
+import { StudentProgressView } from './pages/StudentProgress'
 import Call from './pages/Call'
 import Content from './pages/Content'
 import AudioCheck from './pages/AudioCheck'
@@ -188,6 +189,7 @@ export default function App() {
       <Route path="/people/:id/activity" element={<RequireAuth><PersonActivity /></RequireAuth>} />
       <Route path="/progress" element={<RequireAuth><Stats /></RequireAuth>} />
       <Route path="/progress/:id" element={<RequireAuth><Stats /></RequireAuth>} />
+      <Route path="/progress/:id/view" element={<RequireAuth><StudentProgressView /></RequireAuth>} />
       <Route path="/billing" element={<RequireAuth><Billing /></RequireAuth>} />
       <Route path="/finance" element={<RequireAuth roles={['OWNER', 'PARTNER']}><Finance /></RequireAuth>} />
       <Route path="/report/:id" element={<RequireAuth><Report /></RequireAuth>} />
