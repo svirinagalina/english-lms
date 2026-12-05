@@ -18,20 +18,51 @@ export function loadSpeller() {
 // Is this a word to judge at all? Names, abbreviations and numbers are left alone.
 const checkable = (word) => /^[A-Za-z][a-z']*$/.test(word) && word.length > 1
 
+// The dictionary is American: a British spelling (colour, organise, centre,
+// fibres, travelled, defence) is right when its American twin is.
+const BRITISH = [
+  [/our/g, 'or'], [/is(e|es|ed|ing|ation|ations|er|ers)$/, 'iz$1'], [/ys(e|es|ed|ing)$/, 'yz$1'],
+  [/re(s|d)?$/, 'er$1'], [/ogue(s)?$/, 'og$1'], [/ence(s)?$/, 'ense$1'], [/ll(ed|ing|er|ers)$/, 'l$1'],
+  [/ae/g, 'e'], [/oe/g, 'e'], [/amme(s)?$/, 'am$1'], [/dgement/, 'dgment'], [/eing$/, 'ing'],
+  [/ise$/, 'ice'], [/lment(s)?$/, 'llment$1'], [/il$/, 'ill'], [/lful/, 'llful'], [/ey$/, 'ay'], [/yre(s)?$/, 'ire$1'],
+]
+function britishOk(speller, word) {
+  const lower = word.toLowerCase()
+  let all = lower
+  for (const [from, to] of BRITISH) {
+    const one = lower.replace(from, to)
+    if (one !== lower && speller.correct(one)) return true
+    all = all.replace(from, to)
+  }
+  return all !== lower && speller.correct(all)
+}
+
 export function isMisspelled(speller, word) {
   if (!speller || !checkable(word)) return false
   const clean = word.replace(/'+$/, '')
-  return !speller.correct(clean) && !speller.correct(clean.toLowerCase())
+  return !speller.correct(clean) && !speller.correct(clean.toLowerCase()) && !speller.correct(clean.toUpperCase()) && !britishOk(speller, clean)
 }
 
-// A single obvious fix (one swapped, missing or extra letter) — the only
-// kind worth changing without asking.
+// The dictionary's suggestions for a misspelt word, the closest first.
+export function suggestFixes(speller, word, limit = 3) {
+  if (!isMisspelled(speller, word)) return []
+  const lower = word.toLowerCase()
+  return speller.suggest(word)
+    .filter((s) => !/[\s-]/.test(s))
+    .map((s, i) => ({ word: matchCase(word, s), distance: editDistance(lower, s.toLowerCase()), i }))
+    .sort((a, b) => a.distance - b.distance || a.i - b.i)
+    .slice(0, limit)
+}
+
+// A fix the dictionary is sure about — the only kind worth changing without
+// asking: one closest suggestion, one letter away (two in a long word:
+// tommorow, accomodation), no other suggestion as close.
 export function obviousFix(speller, word) {
-  if (!isMisspelled(speller, word) || word.length < 4) return null
-  const suggestions = speller.suggest(word).filter((s) => !/[\s-]/.test(s))
-  if (suggestions.length !== 1) return null
-  const fix = suggestions[0]
-  return editDistance(word.toLowerCase(), fix.toLowerCase()) === 1 ? matchCase(word, fix) : null
+  if (word.length < 4) return null
+  const [best, next] = suggestFixes(speller, word, 2)
+  if (!best || best.distance > (word.length >= 7 ? 2 : 1)) return null
+  if (next && next.distance === best.distance) return null
+  return best.word
 }
 
 const matchCase = (word, fix) => (word[0] === word[0].toUpperCase() ? fix[0].toUpperCase() + fix.slice(1) : fix)
@@ -48,4 +79,18 @@ function editDistance(a, b) {
     }
   }
   return d[a.length][b.length]
+}
+
+// The words of a piece the dictionary does not know, each with its
+// suggestions — handed to the AI check, so it looks at them first.
+export function unknownWords(speller, text, limit = 40) {
+  const out = []
+  const seen = new Set()
+  for (const [word] of String(text).matchAll(/[A-Za-z][A-Za-z']*/g)) {
+    if (seen.has(word) || !isMisspelled(speller, word)) continue
+    seen.add(word)
+    out.push({ word, suggest: suggestFixes(speller, word).map((s) => s.word) })
+    if (out.length === limit) break
+  }
+  return out
 }

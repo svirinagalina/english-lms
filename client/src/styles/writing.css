@@ -281,3 +281,30 @@
 @media (max-width: 900px) {
   .writing-ai { flex: 0 0 auto; max-height: 45vh; border-left: none; border-top: 1px solid #d1d5db; }
 }
+
+/* AI check of the selection (staff only): the button under the selection
+   and the one in the panel. */
+.writing-ai-chip {
+  all: unset;
+  position: absolute;
+  z-index: 6;
+  cursor: pointer;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #0f3731;
+  color: #fff;
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+.writing-ai-chip:hover, .writing-ai-chip:focus-visible { background: #155e52; }
+.writing-ai-chip:disabled { opacity: 0.7; cursor: progress; }
+.writing-ai-ask { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.writing-ai-check { all: unset; cursor: pointer; text-align: center; padding: 7px 12px; border-radius: 8px; background: #0f3731; color: #fff; font-size: 13px; font-weight: 600; }
+.writing-ai-check:hover:not(:disabled), .writing-ai-check:focus-visible { background: #155e52; }
+.writing-ai-check:disabled { background: #9ca3af; cursor: default; }
+.writing-ai-marks .writing-ai-retry { align-self: flex-start; margin-top: 6px; font-size: 12px; }
+
+/* The spelling tip over a red-underlined word: a click puts the word in. */
+.spell-tip-fix { all: unset; cursor: pointer; margin: 0 2px; padding: 1px 8px; border-radius: 999px; background: #dcfce7; color: #15803d; font-weight: 600; }
+.spell-tip-fix:hover, .spell-tip-fix:focus-visible { background: #bbf7d0; }

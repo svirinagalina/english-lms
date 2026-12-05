@@ -346,7 +346,8 @@ export const api = {
   toeflWrite: (body) => request('/toefl/write', { method: 'POST', body }),
   // Writing's AI feedback panel (staff only).
   writingFeedback: (key) => request(`/writing-feedback?key=${encodeURIComponent(key)}`),
-  analyseWriting: (key) => request('/writing-feedback', { method: 'POST', body: { key } }),
+  checkWritingPiece: (key, text, unknown) => request('/writing-feedback', { method: 'POST', body: { key, text, unknown } }),
+  clearWritingMarks: (key) => request(`/writing-feedback?key=${encodeURIComponent(key)}`, { method: 'DELETE' }),
   toeflSpeak: async ({ blockId, path, task, item, blob, transcript }) => {
     const q = new URLSearchParams({ blockId, task, item: String(item) })
     if (path) q.set('path', path)

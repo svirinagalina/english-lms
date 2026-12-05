@@ -6,7 +6,7 @@ import DictionaryPanel from './DictionaryPanel'
 import WritingFeedback from './WritingFeedback'
 import { autocorrectWord } from '../utils/autocorrect'
 import { initialVim, vimKey, clampNormal, lineStart, lineEnd } from '../utils/vim'
-import { isMisspelled, loadSpeller, obviousFix } from '../utils/spell'
+import { isMisspelled, loadSpeller, obviousFix, suggestFixes, unknownWords } from '../utils/spell'
 import '../styles/writing.css'
 
 // A shared writing document with tracked changes, Google-Docs style.
@@ -63,18 +63,32 @@ function readableText(runs, start, end) {
 }
 const countWords = (text) => (text.match(/[A-Za-zА-Яа-яЁё0-9’'-]+/g) ?? []).length
 
-// The learner's own text, as the AI feedback judges it (server/src/writingFeedback.js
-// answerText): what stands plus what the teacher struck, without her
-// insertions — or, with hardly any of the learner's text, the text as it reads.
-function answerText(runs) {
-  const pick = (kinds) => runs.filter((r) => kinds.includes(r.kind)).map((r) => r.text).join('').replaceAll(IMAGE_CHAR, '').trim()
-  const own = pick(['base', 'del'])
-  return countWords(own) >= 20 ? own : pick(['base', 'ins'])
+// The learner's own text inside [start, end), widened to whole words — the
+// piece the AI check is asked about, read the way the server reads the
+// document (server/src/writingFeedback.js answerText): what stands plus what
+// the teacher struck, without her insertions — or, with hardly any of the
+// learner's text, the text as it reads.
+function pieceOf(runs, start, end) {
+  const all = fullText(runs)
+  const letter = /[A-Za-z0-9'’-]/
+  while (start > 0 && letter.test(all[start - 1]) && letter.test(all[start] ?? '')) start--
+  while (end < all.length && end > 0 && letter.test(all[end]) && letter.test(all[end - 1])) end++
+  const own = countWords(runs.filter((r) => r.kind === 'base' || r.kind === 'del').map((r) => r.text).join('')) >= 20
+  const kinds = own ? ['base', 'del'] : ['base', 'ins']
+  let pos = 0
+  let out = ''
+  for (const run of runs) {
+    const from = Math.max(start, pos)
+    const to = Math.min(end, pos + run.text.length)
+    if (to > from && kinds.includes(run.kind)) out += run.text.slice(from - pos, to - pos)
+    pos += run.text.length
+  }
+  return out.replaceAll(IMAGE_CHAR, '').replace(/\s+/g, ' ').trim()
 }
 
 // Where the AI feedback's underlines go. Each mark names the shortest
 // fragment to change (`quote`) and a few words around it to find it by
-// (`context`), searched the way the analysis reads the text (answerText): the
+// (`context`), searched the way the analysis reads the text (pieceOf): the
 // learner's own words, ignoring case and how the spaces are written. A spot
 // the teacher already struck or rewrote is not marked again, and marks never
 // overlap — a mistake wins over a more academic wording.
@@ -461,17 +475,24 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
   // render for something else — the hover translation appearing — used to
   // put the caret back where it was, undoing a click that the browser had
   // not yet reported (selectionchange comes a moment later).
-  const drawnRef = useRef({ runs: null, caretAt: null })
+  // New AI underlines replace the text nodes as well: the teacher's
+  // selection (the piece she just sent to the check) is put back then.
+  const drawnRef = useRef({ runs: null, caretAt: null, located: null })
   useLayoutEffect(() => {
     const root = editorRef.current
     const redrawn = drawnRef.current.runs !== runs || drawnRef.current.caretAt !== caretAt
-    drawnRef.current = { runs, caretAt }
+    const marksRedrawn = drawnRef.current.located !== located && drawnRef.current.runs === runs
+    drawnRef.current = { runs, caretAt, located }
     if (root && document.activeElement === root) {
       const last = lastSelRef.current
       if (caretRef.current !== null) setCaret(root, caretRef.current)
       else if (redrawn && last && last.start === last.end) {
         const now = selectionOffsets(root)
         if (!now || now.start !== last.start || now.end !== last.end) setCaret(root, last.end)
+      } else if (marksRedrawn && last && last.end > last.start) {
+        const now = selectionOffsets(root)
+        const range = !now || now.start !== last.start || now.end !== last.end ? rangeOf(root, last.start, last.end) : null
+        if (range) { const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range) }
       }
     }
     caretRef.current = null
@@ -481,6 +502,7 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
   // second while dragging); theirs is drawn over the page as a tinted band.
   const sharedSelRef = useRef('')
   const shareTimer = useRef(null)
+  const privateSelRef = useRef(false) // the AI check is open: nothing is shared
   const shareSelection = (sel) => {
     clearTimeout(shareTimer.current)
     shareTimer.current = setTimeout(() => {
@@ -542,7 +564,8 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
       if (sel) lastSelRef.current = sel
       setSelection(sel && sel.end > sel.start ? sel : null)
       setCaretAt(sel && sel.end === sel.start ? sel.end : null)
-      shareSelection(sel && sel.end > sel.start ? sel : null)
+      // With the AI check open, the teacher's selection stays on her screen.
+      shareSelection(sel && sel.end > sel.start && !privateSelRef.current ? sel : null)
     }
     document.addEventListener('selectionchange', onChange)
     return () => { document.removeEventListener('selectionchange', onChange); clearTimeout(shareTimer.current) }
@@ -591,7 +614,9 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
     for (const m of text.matchAll(/[A-Za-z][A-Za-z']*/g)) {
       const end = runStart + m.index + m[0].length
       const after = docText[end]
-      if (caretAt === end || /[A-Za-z']/.test(after ?? '') || !misspelled(m[0])) continue
+      const before = docText[runStart + m.index - 1]
+      // A piece of a word (the rest is in a struck or inserted run) is not a word.
+      if (caretAt === end || /[A-Za-z']/.test(after ?? '') || /[A-Za-z']/.test(before ?? '') || !misspelled(m[0])) continue
       if (m.index > last) parts.push(text.slice(last, m.index))
       parts.push(<span key={m.index} className="spell-err">{m[0]}</span>)
       last = m.index + m[0].length
@@ -1083,7 +1108,38 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
     setFeedbackOn(on)
     try { localStorage.setItem('writing.aiPanel', on ? '1' : '0') } catch { /* storage unavailable */ }
   }
-  const learnerText = useMemo(() => (loaded ? answerText(runs) : null), [loaded, runs])
+  privateSelRef.current = showsFeedback && feedbackOn
+  // Opening the AI check takes back a selection already shown to the others.
+  useEffect(() => { if (showsFeedback && feedbackOn) shareSelection(null) }, [feedbackOn]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The AI checks the piece the teacher selects (Galina, 2026-12-05).
+  const canAskAi = showsFeedback && feedbackOn && user.role !== 'PARTNER'
+  const selectedPiece = useMemo(() => (canAskAi && selection ? pieceOf(runs, selection.start, selection.end) : ''), [canAskAi, selection, runs])
+  const [aiAsk, setAiAsk] = useState(null) // { text, unknown, words, n }
+  const [aiBusy, setAiBusy] = useState(false)
+  const askAi = async () => {
+    const sel = currentSelection()
+    const piece = sel && sel.end > sel.start ? pieceOf(runsRef.current, sel.start, sel.end) : ''
+    if (!countWords(piece)) { say('Select a piece of the student’s text first'); return }
+    // Words the dictionary does not know go to the AI as a hint.
+    let unknown = []
+    try { unknown = unknownWords(await loadSpeller(), piece) } catch { /* no dictionary: the AI still checks */ }
+    setAiAsk({ text: piece, unknown, words: countWords(piece), n: Date.now() })
+  }
+  // «Check with AI» right under the end of the selection.
+  const [aiChip, setAiChip] = useState(null)
+  useLayoutEffect(() => {
+    const root = editorRef.current
+    const wrap = root?.parentElement
+    const range = root && wrap && selection && countWords(selectedPiece) ? rangeOf(root, selection.start, selection.end) : null
+    const r = range ? [...range.getClientRects()].filter((rect) => rect.width > 1).at(-1) : null
+    if (!r) { setAiChip(null); return }
+    const host = wrap.getBoundingClientRect()
+    setAiChip({
+      x: Math.max(8, Math.min(r.right - host.left - 40, wrap.clientWidth - 180)),
+      y: r.bottom - host.top + wrap.scrollTop + 6,
+    })
+  }, [selection, runs, selectedPiece])
   // The analysis' grammar, vocabulary and style marks, underlined in the text.
   const [aiMarks, setAiMarks] = useState([])
   const located = useMemo(() => locateMarks(runs, aiMarks), [runs, aiMarks])
@@ -1205,6 +1261,46 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
     setWordCard({ word: found.word.toLowerCase(), x: Math.max(8, Math.min(event.clientX - host.left, host.width - 300)), y: Math.max(8, Math.min(event.clientY - host.top + 14, host.height - 270)) })
   }
 
+  // A word underlined as misspelt: its spelling first — the closest words from
+  // the dictionary, a click puts one in — and the translation of the first,
+  // not of the misspelt word (Galina, 2026-12-05: «переводит слово, даже если
+  // оно написано неправильно, и не исправляет написание»).
+  const [spellTip, setSpellTip] = useState(null)
+  const spellTipTimer = useRef(null)
+  const showSpellTip = (el) => {
+    clearTimeout(spellTipTimer.current)
+    const root = editorRef.current
+    const word = el.textContent
+    const from = offsetOf(root, el.firstChild ?? el, 0)
+    if (spellTip?.from === from && spellTip.word === word) return
+    const wrap = root.parentElement
+    const host = wrap.getBoundingClientRect()
+    const rect = el.getBoundingClientRect()
+    const below = rect.bottom - host.top + 120 < wrap.clientHeight
+    const fixes = speller ? suggestFixes(speller, word).map((s) => s.word) : []
+    setSpellTip({
+      word, from, fixes, entry: null,
+      above: !below,
+      x: Math.max(8, Math.min(rect.left - host.left, wrap.clientWidth - 300)),
+      y: (below ? rect.bottom + 6 : rect.top - 6) - host.top + wrap.scrollTop,
+    })
+    if (fixes[0]) {
+      lookupWord(fixes[0]).then((entry) => {
+        if (entry) setSpellTip((t) => (t && t.from === from && t.word === word ? { ...t, entry } : t))
+      })
+    }
+  }
+  const hideSpellTipSoon = () => { clearTimeout(spellTipTimer.current); spellTipTimer.current = setTimeout(() => setSpellTip(null), 300) }
+  useEffect(() => () => clearTimeout(spellTipTimer.current), [])
+  const canSpellFix = loaded && user.role !== 'PARTNER'
+  const applySpelling = (fix) => {
+    const t = spellTip
+    setSpellTip(null)
+    if (!t) return
+    if (fullText(runsRef.current).slice(t.from, t.from + t.word.length) !== t.word) { say('That word has changed'); return }
+    commit(applyEdit(runsRef.current, t.from, t.from + t.word.length, fix, actor).runs, null)
+  }
+
   // Hover dictionary over the document.
   const [tip, setTip] = useState(null)
   const tipTimer = useRef(null)
@@ -1212,8 +1308,12 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
   const handleMouseMove = (event) => {
     // Over an AI underline its fix shows, not the dictionary.
     const markEl = event.target.closest?.('[data-ai]')
-    if (markEl) { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); showAiTip(markEl); return }
+    if (markEl) { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); setSpellTip(null); showAiTip(markEl); return }
     if (aiTip) hideAiTipSoon()
+    // Over a misspelt word its spelling shows, not the dictionary.
+    const spellEl = event.target.closest?.('.spell-err')
+    if (spellEl) { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); showSpellTip(spellEl); return }
+    if (spellTip) hideSpellTipSoon()
     let range = null
     if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(event.clientX, event.clientY)
     else if (document.caretPositionFromPoint) {
@@ -1286,7 +1386,7 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
           </button>
           <button className={`tool ${dictionaryOpen ? 'active' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => setDictionaryOpen((v) => !v)} title="Dictionary: any word or phrase, Russian ⇄ English">Dictionary</button>
           {showsFeedback && (
-            <button className={`tool ${feedbackOn ? 'active' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleFeedback(!feedbackOn)} title="What the AI finds wrong and what to improve, scored for IELTS Task 1, Task 2 or TOEFL — only teachers see it">AI feedback</button>
+            <button className={`tool ${feedbackOn ? 'active' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleFeedback(!feedbackOn)} title="The AI checks the piece of text you select: mistakes and more academic wording — only teachers see it">AI feedback</button>
           )}
           <button className="tool" onMouseDown={(e) => e.preventDefault()} onClick={toggleHeading} title="Make the line a heading">Heading</button>
           <span className="marker-tool">
@@ -1375,7 +1475,7 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onMouseMove={handleMouseMove}
-          onMouseLeave={() => { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); if (aiTip) hideAiTipSoon() }}
+          onMouseLeave={() => { tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null); if (aiTip) hideAiTipSoon(); if (spellTip) hideSpellTipSoon() }}
           onDragOver={(e) => {
             if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return
             e.preventDefault()
@@ -1450,7 +1550,45 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
             </div>
           )
         })()}
-        {tip && !wordCard && !aiTip && (
+        {spellTip && !aiTip && !wordCard && (
+          <div
+            className={`writing-popover ai-tip spell-tip${spellTip.above ? ' above' : ''}`}
+            style={{ left: spellTip.x, top: spellTip.y }}
+            role="tooltip"
+            onMouseEnter={() => clearTimeout(spellTipTimer.current)}
+            onMouseLeave={hideSpellTipSoon}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <span className="ai-tip-label">Spelling</span>
+            {spellTip.fixes.length ? (
+              <span className="ai-tip-change">
+                <span className="ai-tip-quote">{spellTip.word}</span> →{' '}
+                {spellTip.fixes.map((fix) => (canSpellFix
+                  ? <button key={fix} type="button" className="spell-tip-fix" onClick={() => applySpelling(fix)} title="Put this word in">{fix}</button>
+                  : <strong key={fix} className="ai-tip-fix">{fix} </strong>))}
+              </span>
+            ) : (
+              <span className="ai-tip-why">No such word in the dictionary, and nothing close to it.</span>
+            )}
+            {spellTip.entry && (
+              <span className="ai-tip-why"><strong>{spellTip.fixes[0]}</strong>{spellTip.entry.transcription ? ` ${spellTip.entry.transcription}` : ''} — {spellTip.entry.translation}</span>
+            )}
+          </div>
+        )}
+        {aiChip && (
+          <button
+            type="button"
+            className="writing-ai-chip"
+            style={{ left: aiChip.x, top: aiChip.y }}
+            onMouseDown={(e) => e.preventDefault()} // the selection stays
+            onClick={askAi}
+            disabled={aiBusy}
+            title="The AI checks only the selected text; the student does not see your selection"
+          >
+            {aiBusy ? 'Checking…' : 'Check with AI'}
+          </button>
+        )}
+        {tip && !wordCard && !aiTip && !spellTip && (
           <div className="writing-popover word-tip" style={{ left: tip.x, top: tip.y }}>
             <span><strong>{tip.word}</strong>{tip.entry.transcription ? ` ${tip.entry.transcription}` : ''} — {tip.entry.translation}</span>
           </div>
@@ -1464,7 +1602,17 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
         )}
       </div>
       {showsFeedback && feedbackOn && (
-        <WritingFeedback docKey={key} text={learnerText} readOnly={user.role === 'PARTNER'} onMarks={setAiMarks} onApplyAll={applyAllMarks} onClose={() => toggleFeedback(false)} />
+        <WritingFeedback
+          docKey={key}
+          readOnly={user.role === 'PARTNER'}
+          ask={aiAsk}
+          selectedWords={countWords(selectedPiece)}
+          onAsk={askAi}
+          onBusy={setAiBusy}
+          onMarks={setAiMarks}
+          onApplyAll={applyAllMarks}
+          onClose={() => toggleFeedback(false)}
+        />
       )}
       </div>
 
