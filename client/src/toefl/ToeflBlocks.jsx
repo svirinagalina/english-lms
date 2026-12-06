@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { RichText } from '../components/CourseActivities'
-import { TaskView } from './tasks'
+import { TaskView, TeacherPrompts } from './tasks'
 import { TASK_INFO, shareToBand, rawToBand, clampBand, roundHalf, oldScale } from './shared'
 import '../styles/toefl.css'
 
@@ -58,6 +58,7 @@ export function ToeflSetBlock({ block }) {
       {run === 0 ? (
         <div className="toefl-intro">
           {p.about && <p><RichText text={p.about} /></p>}
+          <TeacherPrompts p={p} />
           <p className="muted">{mode === 'test'
             ? 'Test Mode: as in the exam — a timer, audio plays once, answers at the end.'
             : 'Study Mode: no timer, the script is open, check each answer and read the explanation.'}</p>

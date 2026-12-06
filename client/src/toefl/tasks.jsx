@@ -364,6 +364,24 @@ function SpeakItem({ prompt, num, audio, seconds, ctx, task, item, mode, onSaved
   )
 }
 
+// The interview questions / repeat sentences as text, for a teacher with the
+// answers shown (the course page's «Hide answers» hides it, e.g. while the
+// screen is shared). In Test Mode the student only hears them.
+export function TeacherPrompts({ p, current = -1 }) {
+  const key = useAnswerKey()
+  const repeat = p.task === 'listen-repeat'
+  const prompts = repeat ? p.sentences : p.questions
+  if (!key || !prompts?.length) return null
+  return (
+    <div className="toefl-teacher-prompts">
+      <div className="toefl-kicker">{repeat ? 'Sentences' : 'Interview questions'} · only teachers see this</div>
+      <ol>
+        {prompts.map((q, i) => <li key={i} className={i === current ? 'on' : ''}>{q}</li>)}
+      </ol>
+    </div>
+  )
+}
+
 // Listen and Repeat (7 sentences, 8–12 s each) and Take an Interview
 // (4 questions, 45 s each).
 export function SpeakTask({ p, ctx, mode, onDone }) {
@@ -396,6 +414,7 @@ export function SpeakTask({ p, ctx, mode, onDone }) {
           <div className="muted">{repeat ? 'Sentence' : 'Question'} {index + 1} of {prompts.length}</div>
           <SpeakItem key={index} prompt={prompts[index]} audio={audios?.[index]} seconds={seconds(index)} ctx={ctx} task={p.task} item={index}
             mode={mode} autoStart onSaved={saved(index)} showText={false} />
+          <TeacherPrompts p={p} current={index} />
           {finished && <div className="notice">All answers are saved.</div>}
         </div>
       ) : (

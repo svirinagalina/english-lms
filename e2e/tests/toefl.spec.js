@@ -61,3 +61,40 @@ test('a simulation test can be stopped', async ({ page }) => {
   await block.getByRole('button', { name: 'Start the test' }).click()
   await expect(block.getByRole('button', { name: 'Begin Reading' })).toBeVisible()
 })
+
+// Take an Interview: in Test Mode the student only hears the questions; a
+// teacher sees them as text (Galina, 2026-12-06: «для учителя сделай режим,
+// что вопросы к интервью в виде текста видны»), hidden by «Hide answers».
+test('a teacher sees the interview questions as text, a student does not', async ({ page }) => {
+  const set = (await prisma.courseLessonBlock.findFirst({
+    where: { type: 'toefl', lesson: { courseId, title: 'Speaking: Take an Interview' } },
+    orderBy: { position: 'asc' }, select: { payload: true }
+  })).payload
+  const first = set.questions[0]
+
+  await signIn(page, 'teacher')
+  await page.goto(`/courses/${courseId}?lesson=13`)
+  const block = page.locator('.toefl-block').first()
+  const prompts = block.locator('.toefl-teacher-prompts')
+  await expect(prompts).toContainText('Interview questions')
+  await expect(prompts.locator('li')).toHaveCount(set.questions.length)
+  await expect(prompts).toContainText(first)
+
+  await block.getByRole('button', { name: 'Start' }).click() // Test Mode
+  await expect(block.locator('.toefl-task')).toBeVisible()
+  await expect(prompts.locator('li.on')).toHaveText(first)
+
+  await page.getByRole('button', { name: 'Hide answers' }).click()
+  await expect(prompts).toHaveCount(0)
+  await page.getByRole('button', { name: 'Show answers' }).click()
+  await expect(prompts).toBeVisible()
+
+  await page.context().clearCookies()
+  await signIn(page, 'student')
+  await page.goto(`/courses/${courseId}?lesson=13`)
+  await expect(block.getByRole('button', { name: 'Start' })).toBeVisible()
+  await expect(block.locator('.toefl-teacher-prompts')).toHaveCount(0)
+  await block.getByRole('button', { name: 'Start' }).click()
+  await expect(block.locator('.toefl-task')).toBeVisible()
+  await expect(page.getByText(first)).toHaveCount(0)
+})
