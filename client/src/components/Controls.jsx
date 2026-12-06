@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from 'react'
 import { REACTIONS } from './Reactions'
-import { isHandheld } from '../utils/device'
+import { isHandheld, isPhone } from '../utils/device'
 import { BACKGROUNDS } from '../backgrounds'
 
 // Phones have no screen sharing, and keep the browser's own noise/blur handling.
@@ -81,8 +81,9 @@ const Controls = forwardRef(function Controls({
 
   // Writing: in the row in both layouts (next to Cam and Mic when compact).
   // Not on a phone — no room in the row, and no way to type an essay there
-  // (Galina, 2026-10-30).
-  const writing = !phone && (
+  // (Galina, 2026-10-30). Tablets keep it: an iPad student had no way to
+  // open her writing in a call (Galina, 2026-12-06).
+  const writing = !isPhone() && (
     <>
       {writingChoices.length > 0 && (
         writingId ? (
