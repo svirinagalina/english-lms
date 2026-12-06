@@ -49,7 +49,10 @@ const publicUser = (user) => ({
   free: user.free,
   trialRequestedAt: user.trialRequestedAt ?? null,
   // The self-service plan and what it opens (plans.js).
-  access: planView(user)
+  access: planView(user),
+  // New Year look chosen in My profile (null = never chosen).
+  festive: user.festive ?? null,
+  festiveSnow: user.festiveSnow ?? null
 })
 
 authRouter.get('/registration-status', async (req, res) => {

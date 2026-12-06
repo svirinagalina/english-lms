@@ -67,6 +67,11 @@ model User {
   city         String?
   timezone     String?  // IANA name, e.g. Europe/Moscow
   about        String?  // goals, interests — a few lines
+  // New Year look (client utils/festive.js), chosen in My profile and kept
+  // with the account so it follows the person to every device: "auto"
+  // (15 Dec – 15 Jan), "on" or "off"; null = never chosen, the browser decides.
+  festive      String?
+  festiveSnow  Boolean?
 
   // Per-student billing. Amount is in minor units (kopeks/cents) to avoid float rounding.
   priceAmount   Int?

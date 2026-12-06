@@ -12,6 +12,7 @@ import Dictionary from './pages/Dictionary'
 import TryBoard from './pages/TryBoard'
 import TrialOffer from './components/TrialOffer'
 import Snowfall from './components/Snowfall'
+import { adoptAccountChoice } from './utils/festive'
 import { setUpPush } from './utils/native'
 import Classrooms from './pages/Classrooms'
 import Classroom from './pages/Classroom'
@@ -134,6 +135,8 @@ export default function App() {
   const stale = useFreshBuild()
   usePush(user)
   const location = useLocation()
+  // The New Year look follows the account to every device (My profile).
+  useEffect(() => { adoptAccountChoice(user) }, [user?.id])
   // Which section the signed-in person opened (the owner's activity view).
   useEffect(() => {
     const section = user && sectionOf(location.pathname)

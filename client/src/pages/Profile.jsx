@@ -276,6 +276,7 @@ function ThemePicker() {
       </label>
       <div className="festive-options">
         <h3>Новогоднее оформление</h3>
+        <p className="muted festive-hint">Снег, гирлянда и звезда на логотипе. Выбор сохраняется в вашем аккаунте — на всех ваших устройствах.</p>
         <div className="theme-options">
           {FESTIVE_MODES.map((m) => (
             <button key={m.id} type="button" className={`theme-option ${festive.mode === m.id ? 'on' : ''}`} onClick={() => setFestiveMode(m.id)} aria-pressed={festive.mode === m.id}>
@@ -294,7 +295,7 @@ function ThemePicker() {
   )
 }
 
-// Snow, a garland and a star on the logo (utils/festive.js). Saved per browser.
+// Snow, a garland and a star on the logo (utils/festive.js). Kept with the account.
 const FESTIVE_MODES = [
   { id: 'auto', label: 'С 15 декабря по 15 января' },
   { id: 'on', label: 'Включено' },

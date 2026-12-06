@@ -159,7 +159,8 @@
 
 /* My profile → New Year look. */
 .festive-options { margin-top: 18px; }
-.festive-options h3 { font-size: 14px; margin-bottom: 8px; }
+.festive-options h3 { font-size: 14px; margin-bottom: 4px; }
+.festive-hint { margin-bottom: 10px; }
 
 @media print {
   .snowfall, .festive-toggle { display: none; }

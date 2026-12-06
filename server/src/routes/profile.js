@@ -29,7 +29,10 @@ const updateSchema = z.object({
   birthday: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(),
   city: z.string().trim().max(80).optional(),
   timezone: z.string().trim().max(60).optional(),
-  about: z.string().trim().max(1000).optional()
+  about: z.string().trim().max(1000).optional(),
+  // New Year look: kept with the account, so it is the same on every device.
+  festive: z.enum(['auto', 'on', 'off']).optional(),
+  festiveSnow: z.boolean().optional()
 })
 
 export const DETAIL_FIELDS = ['phone', 'messenger', 'birthday', 'city', 'timezone', 'about']
@@ -70,6 +73,8 @@ profileRouter.patch('/', async (req, res) => {
   for (const field of DETAIL_FIELDS) {
     if (parsed.data[field] !== undefined) data[field] = parsed.data[field] || null
   }
+  if (parsed.data.festive !== undefined) data.festive = parsed.data.festive
+  if (parsed.data.festiveSnow !== undefined) data.festiveSnow = parsed.data.festiveSnow
   const updated = await prisma.user.update({ where: { id: user.id }, data })
   if (newPassword) issueToken(res, updated)
   if (user.role === 'STUDENT' && updated.email !== user.email) moveStudent(user.email, updated.email, updated.name)

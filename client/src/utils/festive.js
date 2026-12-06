@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from 'react'
+import { api } from '../api'
 
 // The New Year look (2026-12-06): light snow on ordinary pages, a garland
 // along the top bar, a star on the logo, warmer glows (styles/festive.css).
 // "auto" shows it from 15 December to 15 January; "on" always; "off" never.
-// Saved per browser, like the colour theme. Snow can be turned off alone.
+// Snow can be turned off alone. The choice is kept with the account (User.
+// festive / festiveSnow), so it follows the person to every device; this
+// browser keeps a copy so the first paint is already right.
 const MODE_KEY = 'lms-festive'
 const SNOW_KEY = 'lms-snow'
 const EVENT = 'lms-festive-change'
@@ -40,13 +43,28 @@ function update() {
   window.dispatchEvent(new Event(EVENT))
 }
 
+// A change made in My profile or with the snowflake button: here at once,
+// then saved to the account.
 export function setFestiveMode(mode) {
   try { localStorage.setItem(MODE_KEY, mode) } catch {}
   update()
+  api.updateProfile({ festive: mode }).catch(() => {})
 }
 
 export function setSnow(on) {
   try { localStorage.setItem(SNOW_KEY, on ? 'on' : 'off') } catch {}
+  update()
+  api.updateProfile({ festiveSnow: on }).catch(() => {})
+}
+
+// After sign-in (App.jsx): the account's choice wins over this browser's.
+// Nothing chosen on the account yet → this browser's choice stays.
+export function adoptAccountChoice(user) {
+  if (!user) return
+  try {
+    if (user.festive) localStorage.setItem(MODE_KEY, user.festive)
+    if (typeof user.festiveSnow === 'boolean') localStorage.setItem(SNOW_KEY, user.festiveSnow ? 'on' : 'off')
+  } catch {}
   update()
 }
 
