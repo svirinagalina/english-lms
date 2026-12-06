@@ -370,7 +370,9 @@ function SpeakItem({ prompt, num, audio, seconds, ctx, task, item, mode, onSaved
 export function TeacherPrompts({ p, current = -1 }) {
   const key = useAnswerKey()
   const repeat = p.task === 'listen-repeat'
-  const prompts = repeat ? p.sentences : p.questions
+  // Only the speaking tasks: in Reading/Listening `questions` are
+  // multiple-choice objects, and rendering them throws.
+  const prompts = repeat ? p.sentences : p.task === 'interview' ? p.questions : null
   if (!key || !prompts?.length) return null
   return (
     <div className="toefl-teacher-prompts">

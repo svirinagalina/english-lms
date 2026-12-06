@@ -98,3 +98,21 @@ test('a teacher sees the interview questions as text, a student does not', async
   await expect(block.locator('.toefl-task')).toBeVisible()
   await expect(page.getByText(first)).toHaveCount(0)
 })
+
+// 2026-12-06: the teacher prompts tried to render Reading/Listening
+// multiple-choice questions as text, and every such lesson crashed for staff.
+test('a teacher can open every lesson of the course', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await signIn(page, 'teacher')
+  const lessons = await prisma.courseLesson.count({ where: { courseId } })
+  for (let n = 1; n <= lessons; n++) {
+    await page.goto(`/courses/${courseId}?lesson=${n}`)
+    await expect(page.locator('.toefl-block, .course-text').first()).toBeVisible()
+    expect(errors, `lesson ${n}`).toEqual([])
+  }
+  // Only the speaking lessons show the prompts.
+  await page.goto(`/courses/${courseId}?lesson=3`) // Reading: Read in Daily Life
+  await expect(page.locator('.toefl-block').first()).toBeVisible()
+  await expect(page.locator('.toefl-teacher-prompts')).toHaveCount(0)
+})
