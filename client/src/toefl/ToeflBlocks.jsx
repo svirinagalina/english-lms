@@ -21,6 +21,15 @@ function ModeSwitch({ mode, setMode, disabled }) {
 
 const WRITTEN = new Set(['email', 'discussion', 'listen-repeat', 'interview'])
 
+// Leaves a running exercise or test and goes back to its start screen.
+// Unmounting the task stops its audio, timer and microphone.
+function StopButton({ onStop, what = 'exercise' }) {
+  const stop = () => {
+    if (window.confirm(`Stop the ${what}? Answers you have not submitted will be lost.`)) onStop()
+  }
+  return <button type="button" className="ghost toefl-stop" onClick={stop}>■ Stop</button>
+}
+
 export function ToeflSetBlock({ block }) {
   const p = block.payload
   const info = TASK_INFO[p.task] ?? { section: 'TOEFL', name: p.task }
@@ -41,7 +50,10 @@ export function ToeflSetBlock({ block }) {
           <div className="toefl-kicker">{info.section} · {info.name}</div>
           <strong className="toefl-title">{p.title ?? info.name}</strong>
         </div>
-        <ModeSwitch mode={mode} setMode={setMode} disabled={run > 0 && !result} />
+        <div className="toefl-head-actions">
+          {run > 0 && !result && <StopButton onStop={() => setRun(0)} />}
+          <ModeSwitch mode={mode} setMode={setMode} disabled={run > 0 && !result} />
+        </div>
       </div>
       {run === 0 ? (
         <div className="toefl-intro">
@@ -178,7 +190,10 @@ export function ToeflTestBlock({ block }) {
       <div className="toefl-head">
         <div><div className="toefl-kicker">{test.title}</div>
           <strong className="toefl-title">{step.kind === 'results' ? 'Your results' : SECTION_NAME[step.section]}{step.kind === 'task' ? ` · ${TASK_INFO[step.task.task]?.name}` : ''}</strong></div>
-        {step.kind === 'task' && step.module !== 'tasks' && <span className="muted">Module {step.module === 'routing' ? 1 : 2}</span>}
+        <div className="toefl-head-actions">
+          {step.kind === 'task' && step.module !== 'tasks' && <span className="muted">Module {step.module === 'routing' ? 1 : 2}</span>}
+          {step.kind !== 'results' && <StopButton what="test" onStop={() => { setSteps(null); setWaiting(false) }} />}
+        </div>
       </div>
 
       {step.kind === 'intro' && (

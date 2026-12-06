@@ -3,6 +3,8 @@
 .toefl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .toefl-kicker { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
 .toefl-title { font-size: 18px; }
+.toefl-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.toefl-stop { padding: 6px 14px; font-size: 13px; border-radius: 999px; }
 .toefl-mode { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
 .toefl-mode button { background: transparent; color: var(--text); border: 0; border-radius: 0; padding: 6px 14px; font-size: 13px; }
 .toefl-mode button.on { background: var(--accent); color: var(--accent-ink); }
