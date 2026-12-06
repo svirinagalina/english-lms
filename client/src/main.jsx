@@ -10,6 +10,11 @@ import '@fontsource/inter/400-italic.css'
 import '@fontsource/inter/700-italic.css'
 import './styles.css'
 import './styles/glow.css'
+import './styles/festive.css'
+import { applyFestive } from './utils/festive'
+
+// New Year look: the class goes on <html> before the first render.
+applyFestive()
 
 // Dots light up around the pointer (styles/glow.css), only while it is over
 // the empty background, not the menu or the page's content. The position goes

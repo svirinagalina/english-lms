@@ -4,6 +4,7 @@ import { useAuth } from '../AuthContext'
 import { Brand } from './Brand'
 import { Avatar } from './Avatar'
 import { isNativeApp } from '../utils/native'
+import { useFestive, setFestiveMode } from '../utils/festive'
 
 // The menu used to show Maxim's trainer only once it was connected; the
 // speaking trainer is the platform's own now (2026-11-11) and always shown.
@@ -109,22 +110,50 @@ export default function Nav({ title, back }) {
         </div>
       </div>
 
-      <nav className="nav-menu" ref={menuRef}>
-        <button type="button" className={`nav-menu-button ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-haspopup="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-          {current?.label ?? (pathname === '/profile' ? 'Profile' : 'Menu')}
-        </button>
-        {menuOpen && (
-          <div className="nav-menu-list">
-            {links.map((link) => (
-              <Link key={link.to} to={link.to} className={`nav-link ${isActive(link) ? 'active' : ''}`}>{link.label}</Link>
-            ))}
-            <div className="nav-menu-sep" />
-            <Link to="/profile" className={`nav-link ${pathname === '/profile' ? 'active' : ''}`} title="Your name, email, password, picture and contacts">Profile</Link>
-            <button type="button" className="nav-link nav-signout" onClick={logout}>Sign out</button>
-          </div>
-        )}
-      </nav>
+      <div className="nav-tools">
+        <FestiveToggle />
+        <nav className="nav-menu" ref={menuRef}>
+          <button type="button" className={`nav-menu-button ${menuOpen ? 'open' : ''}`} onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-haspopup="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+            {current?.label ?? (pathname === '/profile' ? 'Profile' : 'Menu')}
+          </button>
+          {menuOpen && (
+            <div className="nav-menu-list">
+              {links.map((link) => (
+                <Link key={link.to} to={link.to} className={`nav-link ${isActive(link) ? 'active' : ''}`}>{link.label}</Link>
+              ))}
+              <div className="nav-menu-sep" />
+              <Link to="/profile" className={`nav-link ${pathname === '/profile' ? 'active' : ''}`} title="Your name, email, password, picture and contacts">Profile</Link>
+              <button type="button" className="nav-link nav-signout" onClick={logout}>Sign out</button>
+            </div>
+          )}
+        </nav>
+      </div>
     </header>
+  )
+}
+
+// The New Year snowflake next to Menu (utils/festive.js): one click turns the
+// snow, garland and star off, another brings them back. Shown in the season
+// (15 Dec – 15 Jan) or while switched on in My profile.
+function FestiveToggle() {
+  const { mode, on, season } = useFestive()
+  if (!season && mode !== 'on') return null
+  const toggle = () => setFestiveMode(on ? 'off' : season ? 'auto' : 'on')
+  return (
+    <button
+      type="button"
+      className="festive-toggle"
+      onClick={toggle}
+      aria-pressed={on}
+      title={on ? 'Новогоднее оформление: выключить снег и гирлянду' : 'Новогоднее оформление: включить'}
+      aria-label="Новогоднее оформление"
+    >
+      <svg width="18" height="18" viewBox="-12 -12 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        {[0, 60, 120].map((angle) => (
+          <path key={angle} transform={`rotate(${angle})`} d="M0-10V10M-3.2-7.2L0-4.2L3.2-7.2M-3.2 7.2L0 4.2L3.2 7.2" />
+        ))}
+      </svg>
+    </button>
   )
 }

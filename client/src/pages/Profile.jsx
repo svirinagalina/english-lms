@@ -4,6 +4,7 @@ import { Avatar } from '../components/Avatar'
 import { useAuth } from '../AuthContext'
 import { api } from '../api'
 import TelegramConnect from '../components/TelegramConnect'
+import { useFestive, setFestiveMode, setSnow } from '../utils/festive'
 
 // The zones people actually live in, offered first; any IANA name is accepted.
 const ZONES = ['Europe/Kaliningrad', 'Europe/Moscow', 'Europe/Samara', 'Asia/Yekaterinburg', 'Asia/Omsk', 'Asia/Novosibirsk', 'Asia/Krasnoyarsk', 'Asia/Irkutsk', 'Asia/Yakutsk', 'Asia/Vladivostok', 'Asia/Magadan', 'Asia/Kamchatka', 'Europe/Minsk', 'Europe/Kyiv', 'Asia/Almaty', 'Asia/Tashkent', 'Asia/Tbilisi', 'Asia/Yerevan', 'Asia/Baku', 'Europe/Istanbul', 'Asia/Dubai', 'Europe/London', 'Europe/Berlin', 'Europe/Madrid', 'Europe/Paris', 'Asia/Bangkok', 'America/New_York', 'America/Los_Angeles']
@@ -246,6 +247,7 @@ function readDots() {
 function ThemePicker() {
   const [theme, setTheme] = useState(readTheme)
   const [dots, setDots] = useState(readDots)
+  const festive = useFestive()
   const toggleDots = (on) => {
     setDots(on)
     try { localStorage.setItem('lms-dots', on ? 'on' : 'off') } catch {}
@@ -270,8 +272,31 @@ function ThemePicker() {
       </div>
       <label className="theme-dots">
         <input type="checkbox" checked={dots} onChange={(e) => toggleDots(e.target.checked)} />
-        Зелёные точки под курсором
+        {festive.on ? 'Огоньки под курсором' : 'Зелёные точки под курсором'}
       </label>
+      <div className="festive-options">
+        <h3>Новогоднее оформление</h3>
+        <div className="theme-options">
+          {FESTIVE_MODES.map((m) => (
+            <button key={m.id} type="button" className={`theme-option ${festive.mode === m.id ? 'on' : ''}`} onClick={() => setFestiveMode(m.id)} aria-pressed={festive.mode === m.id}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {festive.on && (
+          <label className="theme-dots">
+            <input type="checkbox" checked={festive.snow} onChange={(e) => setSnow(e.target.checked)} />
+            Падающий снег
+          </label>
+        )}
+      </div>
     </section>
   )
 }
+
+// Snow, a garland and a star on the logo (utils/festive.js). Saved per browser.
+const FESTIVE_MODES = [
+  { id: 'auto', label: 'С 15 декабря по 15 января' },
+  { id: 'on', label: 'Включено' },
+  { id: 'off', label: 'Выключено' }
+]

@@ -11,6 +11,7 @@ import Signup from './pages/Signup'
 import Dictionary from './pages/Dictionary'
 import TryBoard from './pages/TryBoard'
 import TrialOffer from './components/TrialOffer'
+import Snowfall from './components/Snowfall'
 import { setUpPush } from './utils/native'
 import Classrooms from './pages/Classrooms'
 import Classroom from './pages/Classroom'
@@ -149,6 +150,7 @@ export default function App() {
       </div>
     )}
     <TrialOffer />
+    <Snowfall />
     {TEST_COPY && <div className="test-copy-ribbon">ТЕСТОВАЯ КОПИЯ — не настоящая школа</div>}
     <Routes>
       <Route path="/login" element={<LoginRoute />} />
