@@ -12,9 +12,15 @@ import './styles.css'
 import './styles/glow.css'
 import './styles/festive.css'
 import { applyFestive } from './utils/festive'
+import { installLocalPlayback } from './utils/localPlayback'
 
 // New Year look: the class goes on <html> before the first render.
 applyFestive()
+
+// A recording someone plays during a call stays theirs: the call closes
+// their microphone meanwhile (utils/localPlayback.js, Call.jsx). Watched in
+// every tab, so a board open beside the call counts too.
+installLocalPlayback()
 
 // Dots light up around the pointer (styles/glow.css), only while it is over
 // the empty background, not the menu or the page's content. The position goes

@@ -15,6 +15,7 @@ import { denoiseTrack, primeDenoiser, preloadDenoiser, isDenoiserSupported } fro
 import { isMobile, isHandheld, isLowPower, useNarrow } from '../utils/device'
 import { BACKGROUNDS } from '../backgrounds'
 import { createEchoMeter } from '../utils/echoMeter'
+import { onLocalPlayback } from '../utils/localPlayback'
 
 // The teacher's Drive audio for the board's Audio button (stable: the board loads it once).
 const loadDriveAudio = (fresh = false) => api.driveAll('audio', fresh)
@@ -185,6 +186,13 @@ export default function Call() {
   const [cameraOn, setCameraOn] = useState(true)
   const micOnRef = useRef(true)
   const cameraOnRef = useRef(true)
+  // A recording this person plays on their own device (a board audio card,
+  // a textbook track…) must not reach the others through their microphone:
+  // while it plays the microphone is closed, as with Mic off, but their own
+  // Mic choice is kept and comes back when it stops (utils/localPlayback.js).
+  const [playbackHold, setPlaybackHold] = useState(false)
+  const playbackHoldRef = useRef(false)
+  const micLive = () => micOnRef.current && !playbackHoldRef.current
   const [joined, setJoined] = useState(false)
   const rawMicRef = useRef(null)
   // Automatic re-captures after a silent microphone (see watchDenoiser).
@@ -202,7 +210,7 @@ export default function Call() {
   // Sends `track` instead of the current microphone audio on every connection
   // and in the local stream (the tile stays muted, so nothing is heard twice).
   const swapOutgoingAudio = async (track) => {
-    track.enabled = micOnRef.current
+    track.enabled = micLive()
     if (sfuRef.current) await sfuRef.current.setAudio(track).catch((err) => console.error('Media server: audio not sent', err))
     echoRef.current?.setSelf(track)
     for (const [peerId, pc] of Object.entries(connectionsRef.current)) {
@@ -253,7 +261,7 @@ export default function Call() {
       // 2026-10-06). Seconds of speech that pass reset it, pauses don't count.
       // Four such seconds and the plain microphone (with the browser's own
       // suppression) is sent instead.
-      if (micOnRef.current && raw > 0.02) cut = (out ?? clean) < raw * 0.02 ? cut + 1 : 0
+      if (micLive() && raw > 0.02) cut = (out ?? clean) < raw * 0.02 ? cut + 1 : 0
       if (cut >= 4) {
         clearInterval(timer)
         report(token, 'noise.cut', cleaned.engine, { raw: Number(raw.toFixed(4)), clean: Number(clean.toFixed(6)), out: Number((out ?? 0).toFixed(6)) })
@@ -263,7 +271,7 @@ export default function Call() {
       // A microphone that delivers exact digital silence: on a Mac that is
       // almost always Chrome missing the system microphone permission (Zoom
       // has its own, so it still works there), or a dead/virtual input.
-      deadMic = micOnRef.current && raw === 0 ? deadMic + 1 : 0
+      deadMic = micLive() && raw === 0 ? deadMic + 1 : 0
       if (deadMic === 6) {
         const mic = rawMicRef.current
         report(token, 'mic.dead', cleaned.engine, { label: mic?.label?.slice(0, 40) ?? null, muted: mic?.muted ?? null, state: mic?.readyState ?? null, retry: micRetries })
@@ -305,7 +313,7 @@ export default function Call() {
           senderLabels: senders.map((t) => t?.label?.slice(0, 18) ?? 'none').join(','),
           streamAudio: localStreamRef.current?.getAudioTracks().map((t) => t.label.slice(0, 18)).join(',') ?? '',
           sentLevel: sent?.level ?? null, sentEnergy: sent?.energy ?? null, sentTrack: sent?.id ?? null, cleanedId: cleaned.track.id.slice(0, 8),
-          micOn: micOnRef.current, micMuted: rawMicRef.current?.muted ?? null,
+          micOn: micOnRef.current, playbackHold: playbackHoldRef.current, micMuted: rawMicRef.current?.muted ?? null,
           ...Object.fromEntries(Object.entries(cleaned.tuning?.() ?? {}).map(([k, v]) => [k, v == null ? null : Number(v.toFixed(1))]))
         })
       }
@@ -378,7 +386,7 @@ export default function Call() {
     rawTrack.addEventListener('ended', () => { if (rawMicRef.current === rawTrack) reacquireMic() })
     denoiserRef.current?.stop()
     denoiserRef.current = null
-    rawTrack.enabled = micOnRef.current
+    rawTrack.enabled = micLive()
     await swapOutgoingAudio(rawTrack)
     if (previous && previous !== rawTrack) previous.stop()
     startDenoiser(rawTrack, () => false)
@@ -403,7 +411,7 @@ export default function Call() {
       clearTimeout(timer)
       timer = setTimeout(() => {
         const mic = rawMicRef.current
-        if (!mic || !micOnRef.current) return
+        if (!mic || !micLive()) return
         const levels = denoiserRef.current?.levels()
         const silent = levels && levels.state === 'running' && levels.raw === 0
         if (mic.readyState === 'ended' || mic.muted || silent) {
@@ -431,7 +439,7 @@ export default function Call() {
       // 2026-10-10). The page can't take it away; it asks again every ~12 s,
       // so the sound comes back by itself as soon as that call ends.
       const levels = denoiserRef.current?.levels()
-      silentTicks = micOnRef.current && levels?.state === 'running' && levels.raw === 0 ? silentTicks + 1 : 0
+      silentTicks = micLive() && levels?.state === 'running' && levels.raw === 0 ? silentTicks + 1 : 0
       if (mic.readyState === 'ended' || mutedTicks >= 2 || silentTicks >= 4) {
         const why = mic.readyState === 'ended' ? 'ended' : mutedTicks >= 2 ? 'muted' : 'silent'
         mutedTicks = 0; silentTicks = 0
@@ -822,7 +830,7 @@ export default function Call() {
         if (disposed) { raw.getTracks().forEach((t) => t.stop()); return }
         // What was switched off on the preview stays off in the call.
         raw.getVideoTracks().forEach((t) => { t.enabled = cameraOnRef.current })
-        raw.getAudioTracks().forEach((t) => { t.enabled = micOnRef.current })
+        raw.getAudioTracks().forEach((t) => { t.enabled = micLive() })
         rawMicRef.current = raw.getAudioTracks()[0] ?? null
         if (rawMicRef.current) {
           const rawTrack = rawMicRef.current
@@ -1695,18 +1703,35 @@ export default function Call() {
     return () => clearInterval(timer)
   }, [status]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Opens or closes everything the microphone goes out through: Mic, and a
+  // recording playing on this device (see playbackHold).
+  const applyMic = () => {
+    const live = micLive()
+    if (rawMicRef.current) rawMicRef.current.enabled = live
+    if (denoiserRef.current) denoiserRef.current.track.enabled = live
+    localStreamRef.current?.getAudioTracks().forEach((t) => { t.enabled = live })
+  }
   const toggleTrack = (kind) => () => {
     if (kind === 'video') { setCamera(!cameraOnRef.current); return }
-    localStreamRef.current?.getTracks().filter((t) => t.kind === kind).forEach((t) => { t.enabled = !t.enabled })
-    if (kind === 'audio') {
-      const next = !micOnRef.current
-      if (rawMicRef.current) rawMicRef.current.enabled = next
-      if (denoiserRef.current) denoiserRef.current.track.enabled = next
-      micOnRef.current = next
-      setMicOn(next)
-      socketRef.current?.emit('mic:state', { muted: !next, denoised: denoisedRef.current })
-    }
+    const next = !micOnRef.current
+    micOnRef.current = next
+    applyMic()
+    setMicOn(next)
+    socketRef.current?.emit('mic:state', { muted: !next, denoised: denoisedRef.current })
   }
+  // The diag log hears of a hold at most once a minute (60 events per 10
+  // minutes per person, and a student may press ▶/⏸ many times).
+  const holdReportedRef = useRef(0)
+  useEffect(() => onLocalPlayback((on) => {
+    if (playbackHoldRef.current === on) return
+    playbackHoldRef.current = on
+    setPlaybackHold(on)
+    applyMic()
+    if (on && rawMicRef.current && Date.now() - holdReportedRef.current > 60000) {
+      holdReportedRef.current = Date.now()
+      report(token, 'mic.hold', 'local playback', { micOn: micOnRef.current })
+    }
+  }), []) // eslint-disable-line react-hooks/exhaustive-deps
   // On the join screen the same switches act on the preview stream.
   const togglePreview = (kind) => {
     const raw = previewRawRef.current
@@ -2117,6 +2142,11 @@ export default function Call() {
         </div>
       )}
       {blurStatus && <div className="banner">{blurStatus}</div>}
+      {playbackHold && micOn && status === 'live' && (
+        <div className="banner" role="status">
+          The audio plays only for you — your microphone is off for the others until it stops. / Аудио слышите только вы — пока оно играет, ваш микрофон выключен для остальных.
+        </div>
+      )}
 
       <div className="view-pane">
         <Reactions socketRef={socketRef} ready={status === 'live'} />
