@@ -5,7 +5,7 @@ import { requireAuth, requireRole, LOCKED } from '../auth.js'
 import { openSetIds } from '../freeTier.js'
 import { entitlements } from '../plans.js'
 import { normalise } from '../answerCheck.js'
-import { cleanWord, lookupEntry } from './dictionary.js'
+import { cleanTerm, termFits, lookupEntry, MAX_TERM_WORDS } from './dictionary.js'
 import { shareWord } from '../advent.js'
 
 // The Advent trainer knows people by email.
@@ -59,8 +59,9 @@ const setSchema = z.object({ title: z.string().min(1).max(200) })
 const newSetSchema = setSchema.extend({ shared: z.boolean().optional() })
 
 const cardSchema = z.object({
-  term: z.string().min(1).max(300),
-  translation: z.string().min(1).max(300),
+  term: z.string().trim().min(1).max(300),
+  // Left empty, the dictionary fills it in (an English word or phrase).
+  translation: z.string().trim().max(300).optional().default(''),
   example: z.string().max(600).nullable().optional()
 })
 
@@ -194,11 +195,17 @@ vocabRouter.get('/:id', async (req, res) => {
   res.json({ set: { id: set.id, title: set.title, personal: Boolean(set.ownerId), canEdit: mayEditSet(req.user, set), cards: set.cards } })
 })
 
-// "My words": a word from the dictionary goes into the person's own set,
-// with its transcription, pronunciation and the senses as the translation.
+// The dictionary's translation of a word or phrase, as a card keeps it:
+// the senses ("noun: …, … · verb: …") when there are any.
+const cardTranslation = (entry) => String(entry.senses?.length
+  ? entry.senses.map((s) => `${s.pos}: ${s.translations.slice(0, 4).join(', ')}`).join(' · ')
+  : entry.translation).slice(0, 300)
+
+// "My words": a word or a phrase from the dictionary goes into the person's
+// own set, with its transcription, pronunciation and the senses as the translation.
 vocabRouter.post('/my/words', async (req, res) => {
-  const word = cleanWord(req.body?.word)
-  if (!word || word.length > 40) return res.status(400).json({ error: 'A single English word is expected' })
+  const word = cleanTerm(req.body?.word)
+  if (!termFits(word)) return res.status(400).json({ error: `Select an English word or phrase (up to ${MAX_TERM_WORDS} words)` })
 
   const set = await personalSet(req.user)
   const existing = await prisma.vocabCard.findFirst({ where: { setId: set.id, term: { equals: word, mode: 'insensitive' } } })
@@ -211,15 +218,12 @@ vocabRouter.post('/my/words', async (req, res) => {
     return res.status(502).json({ error: `Could not look the word up: ${error.message}` })
   }
   if (entry.suggestion) return res.status(400).json({ error: `No such word — did you mean «${entry.suggestion}»?` })
-  const translation = entry.senses?.length
-    ? entry.senses.map((s) => `${s.pos}: ${s.translations.slice(0, 4).join(', ')}`).join(' · ')
-    : entry.translation
   const count = await prisma.vocabCard.count({ where: { setId: set.id } })
   const card = await prisma.vocabCard.create({
     data: {
       setId: set.id,
       term: word,
-      translation: translation.slice(0, 300),
+      translation: cardTranslation(entry),
       transcription: entry.transcription,
       audio: entry.audio,
       position: count
@@ -232,10 +236,8 @@ vocabRouter.post('/my/words', async (req, res) => {
 // Words picked on a board go into a student's "My words": the teacher's pick
 // lands in the classroom student's set, a student's pick in their own.
 vocabRouter.post('/board-words', async (req, res) => {
-  // A word or a phrase ("give up", "it's up to you"), letters only.
-  const cleanTerm = (raw) => String(raw ?? '').trim().toLowerCase().replace(/[^a-z'’ -]/g, '').replace(/\s+/g, ' ').trim()
-  // A phrase or a short sentence counts too (up to 80 characters).
-  const words = [...new Set((Array.isArray(req.body?.words) ? req.body.words : [req.body?.words]).map(cleanTerm).filter((w) => w && w.length <= 80))].slice(0, 20)
+  // A word, a phrase or a short sentence ("give up", "it's up to you"), letters only.
+  const words = [...new Set((Array.isArray(req.body?.words) ? req.body.words : [req.body?.words]).map(cleanTerm).filter(termFits))].slice(0, 20)
   if (!words.length) return res.status(400).json({ error: 'Select an English word first' })
 
   const target = await boardStudent(req.user, req.body?.classroomId)
@@ -255,13 +257,11 @@ vocabRouter.post('/board-words', async (req, res) => {
       skipped.push(word)
       continue
     }
-    if (!entry?.translation && !entry?.senses?.length) { skipped.push(word); continue }
-    const translation = entry.senses?.length
-      ? entry.senses.map((s) => `${s.pos}: ${s.translations.slice(0, 4).join(', ')}`).join(' · ')
-      : entry.translation
+    if (entry.suggestion || (!entry?.translation && !entry?.senses?.length)) { skipped.push(word); continue }
+    const translation = cardTranslation(entry)
     const count = await prisma.vocabCard.count({ where: { setId: set.id } })
     await prisma.vocabCard.create({
-      data: { setId: set.id, term: word, translation: String(translation).slice(0, 300), transcription: entry.transcription, audio: entry.audio, position: count }
+      data: { setId: set.id, term: word, translation, transcription: entry.transcription, audio: entry.audio, position: count }
     })
     // Also into their trainer vocabulary, so it comes up in its flashcards.
     shareWord(targetEmail, word, translation)
@@ -308,11 +308,26 @@ vocabRouter.post('/:id/cards', async (req, res) => {
   const set = await assertOwnedSet(req, res)
   if (!set) return
 
+  // No translation typed: the dictionary's, with transcription and sound.
+  let looked = null
+  if (!parsed.data.translation) {
+    const term = cleanTerm(parsed.data.term)
+    if (!termFits(term)) return res.status(400).json({ error: 'Type the translation: the dictionary knows English words and phrases (up to 10 words)' })
+    try {
+      looked = await lookupEntry(term)
+    } catch {
+      return res.status(400).json({ error: `No dictionary entry for «${parsed.data.term}» — type the translation yourself` })
+    }
+    if (looked.suggestion) return res.status(400).json({ error: `No such word — did you mean «${looked.suggestion}»?` })
+  }
+
   const card = await prisma.vocabCard.create({
     data: {
       setId: set.id,
       term: parsed.data.term,
-      translation: parsed.data.translation,
+      translation: looked ? cardTranslation(looked) : parsed.data.translation,
+      transcription: looked?.transcription ?? null,
+      audio: looked?.audio ?? null,
       example: parsed.data.example ?? null,
       position: set._count.cards
     }

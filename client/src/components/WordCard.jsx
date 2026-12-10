@@ -41,8 +41,9 @@ export function PlayButton({ src, small = false }) {
   )
 }
 
-// The card shown when a student double-clicks a word: pronunciation,
-// transcription, the senses, and one button to keep it in "My words".
+// The card shown when a student double-clicks a word (or highlights a
+// phrase): pronunciation, transcription, the senses, and one button to keep
+// it in "My words".
 export default function WordCard({ word, x, y, onClose }) {
   const [entry, setEntry] = useState(null)
   const [failed, setFailed] = useState(false)
@@ -93,7 +94,7 @@ export default function WordCard({ word, x, y, onClose }) {
         <button type="button" className="word-card-close" onClick={onClose} title="Close">×</button>
       </div>
       {!entry && !failed && <div className="muted">Looking up…</div>}
-      {failed && <div className="muted">No entry for this word.</div>}
+      {failed && <div className="muted">No entry for this {word.includes(' ') ? 'phrase' : 'word'}.</div>}
       {entry?.suggestion && (
         <div className="muted">Such a word doesn't exist. Did you mean <strong>{entry.suggestion}</strong>?</div>
       )}

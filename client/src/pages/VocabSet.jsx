@@ -192,9 +192,12 @@ export default function VocabSet() {
 
   useEffect(() => { refresh() }, [id])
 
+  const [adding, setAdding] = useState(false)
   const handleAddCard = async (event) => {
     event.preventDefault()
+    if (adding) return
     setError('')
+    setAdding(true)
     try {
       await api.addCard(id, {
         term: card.term,
@@ -205,6 +208,8 @@ export default function VocabSet() {
       await refresh()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -316,23 +321,23 @@ export default function VocabSet() {
             <section>
               <form className="inline-form" onSubmit={handleAddCard}>
                 <input
-                  placeholder="Word in English"
+                  placeholder="Word or phrase in English"
                   value={card.term}
                   onChange={(e) => setCard({ ...card, term: e.target.value })}
                   required
                 />
                 <input
-                  placeholder="Перевод"
+                  placeholder="Перевод (по желанию)"
+                  title="Leave it empty and the dictionary fills in the translation, transcription and sound"
                   value={card.translation}
                   onChange={(e) => setCard({ ...card, translation: e.target.value })}
-                  required
                 />
                 <input
                   placeholder="Example (optional)"
                   value={card.example}
                   onChange={(e) => setCard({ ...card, example: e.target.value })}
                 />
-                <button type="submit">Add</button>
+                <button type="submit" disabled={adding}>{adding ? 'Adding…' : 'Add'}</button>
               </form>
 
               <button className="ghost" onClick={() => setShowBulk((v) => !v)}>
@@ -361,7 +366,7 @@ export default function VocabSet() {
           <section>
             <h2>{set.cards.length} {set.cards.length === 1 ? 'word' : 'words'}</h2>
             {set.personal && set.cards.length === 0 && (
-              <p className="muted">Double-click a word on the board or in Writing and press “Add to my words”.</p>
+              <p className="muted">Double-click a word on the board, in Writing or in a course and press “Add to my words”; highlight a phrase to add it as one card. Or type a word or phrase above.</p>
             )}
             <div className="list">
               {set.cards.map((item) => (

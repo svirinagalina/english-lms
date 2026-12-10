@@ -7,6 +7,7 @@ import { api } from '../api'
 import Nav from '../components/Nav'
 import { SiteFooter } from '../components/Brand'
 import WordCard from '../components/WordCard'
+import PhraseChip from '../components/PhraseChip'
 import { isEnglishWord, wordAt } from '../utils/dictionary'
 import { speakDialogue, stopSpeaking } from '../utils/speech'
 import { ToeflSetBlock, ToeflTestBlock } from '../toefl/ToeflBlocks'
@@ -476,7 +477,7 @@ export default function Course() {
           ) : lesson ? (
             <>
               <h2>{lesson.position}. {lesson.title}</h2>
-              <p className="muted" style={{ marginTop: -12 }}>Double-click any word to hear it and add it to your vocabulary.</p>
+              <p className="muted" style={{ marginTop: -12 }}>Double-click any word — or highlight a phrase — to hear it and add it to your vocabulary.</p>
               {staff && <button type="button" className="ghost answers-toggle" onClick={toggleAnswers}>{answersHidden ? 'Show answers' : 'Hide answers'}</button>}
               {lesson.blocks.length === 0 && lesson.exercises.length === 0 && (
                 <p className="muted">No material for this lesson yet.</p>
@@ -495,6 +496,7 @@ export default function Course() {
             <p className="muted">Select a lesson.</p>
           )}
           {wordCard && <WordCard word={wordCard.word} x={wordCard.x} y={wordCard.y} onClose={() => setWordCard(null)} />}
+          {!course.locked && <PhraseChip hostRef={contentRef} hidden={Boolean(wordCard)} onPick={(word, x, y) => setWordCard({ word, x: Math.min(x, contentRef.current.clientWidth - 300), y })} />}
         </section>
       </div>
       <SiteFooter />

@@ -1,15 +1,32 @@
 import { api } from '../api'
 
 // Hover dictionary shared by the board and the writing editor: looks a
-// word up once, remembers the answer, ignores anything that is not a word.
+// word (or a phrase) up once, remembers the answer, ignores anything else.
 const cache = new Map()
 const WORD = /^[A-Za-z][A-Za-z'’-]{1,}$/
 
 export const isEnglishWord = (word) => WORD.test(word)
 
+// A word or a phrase as the server keeps it ("give up", "take into account"):
+// Latin letters, apostrophes, hyphens, single spaces, up to 10 words.
+export const MAX_TERM_WORDS = 10
+export function cleanTerm(raw) {
+  const term = String(raw ?? '').toLowerCase().replace(/\s+/g, ' ').replace(/[^a-z'’ -]/g, '').replace(/ +/g, ' ').replace(/^[^a-z]+|[^a-z]+$/g, '')
+  return term && term.length <= 80 && term.split(' ').length <= MAX_TERM_WORDS ? term : null
+}
+
+// Highlighted text that makes a phrase card: 2–10 English words, nothing in
+// Russian and no line breaks (a single word has its double-click).
+export function phraseOf(text) {
+  const raw = String(text ?? '').trim()
+  if (!raw || /[а-яё]/i.test(raw) || /\n/.test(raw)) return null
+  const term = cleanTerm(raw)
+  return term && term.includes(' ') ? term : null
+}
+
 export async function lookupWord(raw) {
-  const word = String(raw ?? '').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '').toLowerCase()
-  if (!isEnglishWord(word)) return null
+  const word = cleanTerm(raw)
+  if (!word || (!word.includes(' ') && !isEnglishWord(word))) return null
   if (cache.has(word)) return cache.get(word)
   const promise = api.dictionary(word).catch(() => null)
   cache.set(word, promise)

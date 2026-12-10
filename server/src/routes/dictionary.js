@@ -27,11 +27,16 @@ const FIXED = {
 const cache = new Map()
 const MAX_CACHE = 5000
 const USER_AGENT = 'AdventAcademyLMS/1.0 (https://lms.advent-academy.online)'
+// Tests point every dictionary source at one fake server.
+const TEST_API = process.env.DICTIONARY_TEST_API
+const GOOGLE_API = TEST_API ?? 'https://translate.googleapis.com'
+const WIKTIONARY_API = TEST_API ?? 'https://en.wiktionary.org'
+const MYMEMORY_API = TEST_API ?? 'https://api.mymemory.translated.net'
 
 // Russian senses per part of speech from Google's dictionary data:
 // [{ pos: 'noun', translations: ['учитель', 'преподаватель'] }, …]
 async function googleSenses(word) {
-  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&dt=bd&dt=qca&q=${encodeURIComponent(word)}`
+  const url = `${GOOGLE_API}/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&dt=bd&dt=qca&q=${encodeURIComponent(word)}`
   const response = await guardedFetch(`dictionary:${new URL(url).host}`, url, {}, { timeoutMs: 6000 })
   if (!response.ok) return { senses: [], main: null, correction: null }
   const data = await response.json()
@@ -47,7 +52,7 @@ async function googleSenses(word) {
 // IPA from the English section of the word's Wiktionary page (US
 // pronunciation when it is listed separately, else the first one).
 async function wiktionaryIpa(word) {
-  const url = `https://en.wiktionary.org/w/api.php?action=parse&page=${encodeURIComponent(word)}&prop=wikitext&format=json&formatversion=2&redirects=1`
+  const url = `${WIKTIONARY_API}/w/api.php?action=parse&page=${encodeURIComponent(word)}&prop=wikitext&format=json&formatversion=2&redirects=1`
   const response = await guardedFetch(`dictionary:${new URL(url).host}`, url, { headers: { 'User-Agent': USER_AGENT } }, { timeoutMs: 6000 })
   if (!response.ok) return null
   const text = (await response.json())?.parse?.wikitext ?? ''
@@ -95,7 +100,7 @@ async function lookup(word) {
   // Nothing but the word itself back, and no pronunciation: not a word we know.
   if (!google.senses.length && !ipa && !ai && (translation ?? '').trim().toLowerCase() === word) throw new Error('No entry for this word')
   if (!translation) {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(word)}&langpair=en|ru`
+    const url = `${MYMEMORY_API}/get?q=${encodeURIComponent(word)}&langpair=en|ru`
     const response = await guardedFetch(`dictionary:${new URL(url).host}`, url, {}, { timeoutMs: 6000 })
     if (!response.ok) throw new Error('Dictionary unavailable')
     const data = await response.json()
@@ -112,9 +117,16 @@ async function lookup(word) {
   }
 }
 
-export const cleanWord = (raw) => String(raw ?? '').trim().toLowerCase().replace(/[^a-z'’-]/g, '')
+// A word or a phrase — "give up", "take into account" (Galina, 2026-12-10:
+// students keep phrases and collocations, not only single words): Latin
+// letters, apostrophes, hyphens and single spaces, lower case.
+export const MAX_TERM_WORDS = 10
+export const MAX_TERM_CHARS = 80
+export const cleanTerm = (raw) => String(raw ?? '').toLowerCase()
+  .replace(/\s+/g, ' ').replace(/[^a-z'’ -]/g, '').replace(/ +/g, ' ').replace(/^[^a-z]+|[^a-z]+$/g, '')
+export const termFits = (term) => Boolean(term) && term.length <= MAX_TERM_CHARS && term.split(' ').length <= MAX_TERM_WORDS
 
-// The full entry for a word, cached; used by the hover tip and "My words".
+// The full entry for a word or a phrase, cached; used by the hover tip and "My words".
 export async function lookupEntry(word) {
   if (FIXED[word]) return { word, translation: FIXED[word], transcription: null, senses: [], audio: `/api/dictionary/audio?word=${encodeURIComponent(word)}` }
   if (cache.has(word)) return cache.get(word)
@@ -125,8 +137,8 @@ export async function lookupEntry(word) {
 }
 
 dictionaryRouter.get('/', async (req, res) => {
-  const word = cleanWord(req.query.word)
-  if (!word || word.length > 40) return res.status(400).json({ error: 'A single English word is expected' })
+  const word = cleanTerm(req.query.word)
+  if (!termFits(word)) return res.status(400).json({ error: `An English word or phrase is expected (up to ${MAX_TERM_WORDS} words)` })
   try {
     const entry = await lookupEntry(word)
     // Whether this person already has the word in their own vocabulary.
@@ -144,7 +156,7 @@ dictionaryRouter.get('/', async (req, res) => {
 // English equivalents (IPA, a note on usage); English gives the usual entry.
 const ruCache = new Map()
 async function googleRussian(text) {
-  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=en&dt=t&dt=bd&q=${encodeURIComponent(text)}`
+  const url = `${GOOGLE_API}/translate_a/single?client=gtx&sl=ru&tl=en&dt=t&dt=bd&q=${encodeURIComponent(text)}`
   const response = await guardedFetch(`dictionary:${new URL(url).host}`, url, {}, { timeoutMs: 6000 })
   if (!response.ok) throw new Error('Dictionary unavailable')
   const data = await response.json()

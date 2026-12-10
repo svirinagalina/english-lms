@@ -856,6 +856,20 @@ select.pill { padding: 0 16px; color: var(--text); border: none; }
 .word-senses { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
 .word-senses em { color: var(--muted); font-style: normal; font-size: 12px; margin-right: 4px; }
 .word-card-add { width: 100%; margin-top: 4px; }
+.phrase-chip {
+  all: unset;
+  position: absolute;
+  z-index: 29;
+  cursor: pointer;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #0f3731;
+  color: #fff;
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+.phrase-chip:hover, .phrase-chip:focus-visible { background: #155e52; }
 .play-word {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; padding: 0; border-radius: 50%;
