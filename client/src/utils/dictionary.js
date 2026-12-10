@@ -16,12 +16,24 @@ export function cleanTerm(raw) {
 }
 
 // Highlighted text that makes a phrase card: 2–10 English words, nothing in
-// Russian and no line breaks (a single word has its double-click).
-export function phraseOf(text) {
+// Russian and no line breaks (a single word has its double-click — except
+// where double-click has no card, as in the board's text editor: `single`).
+export function phraseOf(text, { single = false } = {}) {
   const raw = String(text ?? '').trim()
   if (!raw || /[а-яё]/i.test(raw) || /\n/.test(raw)) return null
   const term = cleanTerm(raw)
-  return term && term.includes(' ') ? term : null
+  return term && (single || term.includes(' ')) ? term : null
+}
+
+// The words a highlight in a plain field touches, whole ("hing bo" in
+// "fishing boat" → "fishing boat"): the board's phone box is a <textarea>.
+export function wholeWordsIn(value, start, end) {
+  const letter = /[A-Za-z'’-]/
+  let a = start
+  let b = end
+  while (a > 0 && letter.test(value[a] ?? '') && letter.test(value[a - 1])) a--
+  while (b > 0 && b < value.length && letter.test(value[b - 1]) && letter.test(value[b])) b++
+  return value.slice(a, b)
 }
 
 export async function lookupWord(raw) {

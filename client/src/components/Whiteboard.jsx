@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import '../styles/whiteboard.css'
-import { isEnglishWord, lookupWord, wordAt } from '../utils/dictionary'
+import { isEnglishWord, lookupWord, phraseOf, wholeWordsIn, wordAt } from '../utils/dictionary'
 import { ocrWords } from '../utils/ocr'
 import { isMobile, useNarrow } from '../utils/device'
 import WordCard, { PlayButton } from './WordCard'
+import PhraseChip from './PhraseChip'
 import DictionaryPanel from './DictionaryPanel'
 import { useAuth } from '../AuthContext'
 import { api } from '../api'
@@ -1383,6 +1384,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   // plus the text so far.
   const [phoneDraft, setPhoneDraft] = useState(null)
   const phoneDraftRef = useRef(null)
+  const wrapRef = useRef(null)
   const editClickTimer = useRef(null)
   // A block handed in from outside (speaking questions from a lesson
   // summary) goes under everything once the board is in, once per block.
@@ -2662,12 +2664,47 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     </>
   )
 
-  const openWordCard = (word, event) => {
+  // x, y: where on the board area the card goes (kept inside it).
+  const showWordCard = (word, x, y) => {
     const rect = canvasRef.current.getBoundingClientRect()
     tipWordRef.current = null; clearTimeout(tipTimer.current); setTip(null)
-    setWordCard({ word: word.toLowerCase(), x: Math.max(8, Math.min(event.clientX - rect.left, rect.width - 300)), y: Math.max(8, Math.min(event.clientY - rect.top + 14, rect.height - 270)) })
+    setWordCard({ word: word.toLowerCase(), x: Math.max(8, Math.min(x, rect.width - 300)), y: Math.max(8, Math.min(y, rect.height - 270)) })
+  }
+  const openWordCard = (word, event) => {
+    const rect = canvasRef.current.getBoundingClientRect()
+    showWordCard(word, event.clientX - rect.left, event.clientY - rect.top + 14)
     selectedRef.current = []
     scheduleRender()
+  }
+  // A student's highlight in the phone box (long press, then the handles)
+  // offers the word card for it: a phone board has no other way to a phrase.
+  // Read from the field itself on every way a highlight changes — React's
+  // onSelect missed a highlight set without a mouse or a key.
+  const phoneDraftOpen = Boolean(phoneDraft)
+  useEffect(() => {
+    const area = phoneDraftRef.current
+    if (!phoneDraftOpen || !wordPicker || !area) return
+    const read = () => {
+      const { value, selectionStart: from, selectionEnd: to } = area
+      const pick = to > from ? phraseOf(wholeWordsIn(value, from, to), { single: true }) : null
+      setPhoneDraft((draft) => (draft && draft.pick !== pick ? { ...draft, pick } : draft))
+    }
+    const onDocument = () => { if (document.activeElement === area) read() }
+    const events = ['select', 'selectionchange', 'keyup', 'pointerup', 'touchend', 'input']
+    for (const name of events) area.addEventListener(name, read)
+    document.addEventListener('selectionchange', onDocument)
+    return () => {
+      for (const name of events) area.removeEventListener(name, read)
+      document.removeEventListener('selectionchange', onDocument)
+    }
+  }, [phoneDraftOpen, wordPicker])
+  // A phrase (or a word) highlighted in the phone box: the box is done with
+  // (what was typed is kept) and the card opens near the top, under the Back pill.
+  const translatePhonePick = () => {
+    const term = phoneDraft?.pick
+    if (!term) return
+    finishPhoneDraft()
+    showWordCard(term, 8, 64)
   }
 
   const handleDoubleClick = (event) => {
@@ -3815,7 +3852,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
 
   return (
     <div className={`whiteboard${dragOver ? ' drag-over' : ''}`}>
-      <div className="board-canvas-wrap">
+      <div className="board-canvas-wrap" ref={wrapRef}>
         <canvas
           ref={canvasRef}
           className={`board-canvas tool-${cropping ? 'crop' : tool}`}
@@ -3904,6 +3941,11 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
         ))}
 
         {wordCard && <WordCard word={wordCard.word} x={wordCard.x} y={wordCard.y} onClose={() => setWordCard(null)} />}
+        {/* A student highlights words in an opened text: the same card as a
+            double-clicked word, for a whole phrase (Galina, 2026-12-10). */}
+        {wordPicker && !phone && (
+          <PhraseChip hostRef={wrapRef} within=".board-text-input" single hidden={Boolean(wordCard)} onPick={showWordCard} />
+        )}
         {toast && <div className="board-toast">{toast}</div>}
         {studentPrompt && (
           <div className="board-toast student-prompt">
@@ -4027,6 +4069,11 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
               onChange={(e) => setPhoneDraft({ ...phoneDraft, value: e.target.value })}
             />
             <div className="row-actions">
+              {phoneDraft.pick && (
+                <button type="button" className="phone-draft-translate" onClick={translatePhonePick}>
+                  {phoneDraft.pick.includes(' ') ? 'Translate the phrase' : 'Translate the word'}
+                </button>
+              )}
               <button type="button" className="ghost" onClick={() => { setPhoneDraft(null); selectedRef.current = []; scheduleRender() }}>Cancel</button>
               <button type="button" onClick={finishPhoneDraft}>Done</button>
             </div>
@@ -4298,7 +4345,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
                 )}
               </div>
             )}
-            {textInput && <span className="small-hint">⌘Enter to finish · Esc to finish</span>}
+            {textInput && <span className="small-hint">{wordPicker ? 'Highlight words to translate them · Esc to finish' : '⌘Enter to finish · Esc to finish'}</span>}
           </div>
         )}
 
