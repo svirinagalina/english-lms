@@ -25,6 +25,7 @@ import { sfuEnabled, sfuJoin, sfuKick } from './sfu.js'
 import { notifyHomeworkLater, notifyAfterLessonLater } from './push.js'
 import { isUnpaidLead } from './trialCalls.js'
 import { attachPolls, pollFor, forgetPoll } from './polls.js'
+import { attachBoardTimer, timerFor } from './boardTimers.js'
 
 // A call that resumes within this window continues the previous session rather
 // than counting as a second lesson — reconnects should not inflate the count.
@@ -253,7 +254,7 @@ export function setupSignaling(io) {
     next(new Error('Not authenticated'))
   })
 
-const PARTNER_BLOCKED_EVENTS = new Set(['call:start', 'drawing', 'board:add', 'board:update', 'board:delete', 'board:clear', 'doc:update', 'doc:tab:add', 'doc:tab:delete', 'doc:tab:rename', 'poll:start', 'poll:close', 'poll:clear'])
+const PARTNER_BLOCKED_EVENTS = new Set(['call:start', 'drawing', 'board:add', 'board:update', 'board:delete', 'board:clear', 'doc:update', 'doc:tab:add', 'doc:tab:delete', 'doc:tab:rename', 'poll:start', 'poll:close', 'poll:clear', 'board:timer'])
 
   io.on('connection', (socket) => {
     const user = socket.data.user
@@ -468,6 +469,10 @@ const PARTNER_BLOCKED_EVENTS = new Set(['call:start', 'drawing', 'board:add', 'b
     })
 
     attachPolls(io, socket)
+    // The board's countdown reaches everyone with that board open, the teacher too.
+    attachBoardTimer(socket, (boardId, state) => {
+      for (const watcher of boardWatchers.get(boardId) ?? []) watcher.emit('board:timer', state)
+    })
 
     // Pointer strokes over a shared screen, for everyone else in the room.
     socket.on('drawing', (stroke) => {
@@ -532,7 +537,7 @@ const PARTNER_BLOCKED_EVENTS = new Set(['call:start', 'drawing', 'board:add', 'b
       // teacher's choice does is tell people who join the call later which
       // board to start on. Edits reach everyone through the watchers.
       if (user.role !== 'STUDENT' && socket.data.callId) roomBoards.set(socket.data.roomId, boardId)
-      if (typeof ack === 'function') ack({ elements })
+      if (typeof ack === 'function') ack({ elements, timer: timerFor(boardId) })
       const spot = boardSpotlights.get(boardId)
       // A reconnect must not pull someone away from where they moved to.
       if (spot && spot.from !== socket.id && !options?.quiet) {

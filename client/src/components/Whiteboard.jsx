@@ -11,6 +11,7 @@ import { useAuth } from '../AuthContext'
 import { api } from '../api'
 import BoardIcon from './BoardIcons'
 import { AudioPlayer, DriveAudioPicker, AUDIO_W, AUDIO_H } from './BoardAudio'
+import { TimerPicker, TimerPill, timerFromServer } from './BoardTimer'
 
 const COLORS = ['#111827', '#ef4444', '#16a34a', '#2563eb', '#f59e0b', '#9333ea']
 // Ink drawn while the board was dark, shown dark on the white board.
@@ -1546,6 +1547,9 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   const audioSigRef = useRef('')
   // Which popover of the side panel is open: 'style', 'more', 'audio' or none.
   const [railPop, setRailPop] = useState(null)
+  // The board's countdown, as the server last told it (see BoardTimer.jsx).
+  const [timer, setTimer] = useState(null)
+  const [timerError, setTimerError] = useState('')
   const [fullscreen, setFullscreen] = useState(Boolean(document.fullscreenElement))
   useEffect(() => {
     const on = () => setFullscreen(Boolean(document.fullscreenElement))
@@ -1715,9 +1719,11 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     selectedRef.current = []
     cropRef.current = null
     historyRef.current = { undo: [], redo: [] }
+    setTimer(null)
     scheduleRender()
 
     const open = (quiet) => socket.emit('board:open', boardId, { quiet }, (response) => {
+      setTimer(timerFromServer(response?.timer ?? null))
       const local = new Map(elementsRef.current.map((e) => [e.id, e]))
       let elements = dedupe(response?.elements ?? [])
       // Replay what was done offline on top of the server's copy, and send it.
@@ -1826,6 +1832,8 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     }, 2000)
     socket.on('board:spotlight', onSpotlight)
     socket.on('board:view', onView)
+    const onTimer = (state) => setTimer(timerFromServer(state))
+    socket.on('board:timer', onTimer)
 
     return () => {
       socket.off('connect', reopen)
@@ -1835,6 +1843,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       socket.off('board:clear', onClear)
       socket.off('board:spotlight', onSpotlight)
       socket.off('board:view', onView)
+      socket.off('board:timer', onTimer)
       socket.off('board:cursor', onCursor)
       clearInterval(sweep)
       setCursors({})
@@ -1899,6 +1908,26 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   // Elements this person made: added in this session, or stored with their id as author.
   const { user: me } = useAuth()
   const ownIdsRef = useRef(new Set())
+
+  // The timer is the teacher's: students only see it (the server agrees).
+  const canRunTimer = me?.role === 'OWNER' || me?.role === 'TEACHER'
+  const timerCommand = (action, seconds) => new Promise((resolve) => {
+    const socket = socketRef.current
+    if (!socket?.connected) return resolve({ error: 'No connection. Try again in a moment.' })
+    socket.timeout(8000).emit('board:timer', { action, seconds }, (timedOut, response) => {
+      resolve(timedOut ? { error: 'No answer from the server. Try again.' } : response ?? {})
+    })
+  })
+  const startTimer = async (seconds) => {
+    setTimerError('')
+    const response = await timerCommand('start', seconds)
+    if (response.error) setTimerError(response.error)
+    else setRailPop(null)
+  }
+  const runTimer = async (action, seconds) => {
+    const response = await timerCommand(action, seconds)
+    if (response.error) showToast(response.error)
+  }
   const isOwn = (element) => Boolean(element?.id) && (ownIdsRef.current.has(element.id) || (me?.id && element.authorId === me.id))
 
   // --- History ----------------------------------------------------------------
@@ -4136,6 +4165,8 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
           <div className="board-following">{following.name} shared their view</div>
         )}
 
+        {!cropping && <TimerPill timer={timer} canRun={canRunTimer} onCommand={runTimer} phone={phone} />}
+
         {/* Bottom right: hand, undo/redo, zoom, show all, full screen. */}
         {!phone && <div className="board-corner-right board-zoombar">
           <button className={`tool icon ${tool === 'hand' ? 'active' : ''}`} onClick={() => { pickTool('hand'); scheduleRender(); bump() }} title="Hand: move around the board (H, or hold Space)" aria-label="Hand"><BoardIcon name="hand" /></button>
@@ -4205,6 +4236,12 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
               </button>
             )}
             <button className={`tool icon ${dictionaryOpen ? 'active' : ''}`} onClick={() => setDictionaryOpen((v) => !v)} title="Dictionary: any word or phrase, Russian ⇄ English" aria-label="Dictionary"><BoardIcon name="dictionary" /></button>
+            {canRunTimer && (
+              <div className="rail-item">
+                <button className={`tool icon ${railPop === 'timer' ? 'active' : ''}`} onClick={() => { setTimerError(''); setRailPop((v) => (v === 'timer' ? null : 'timer')) }} title="Timer: a countdown everyone on this board sees" aria-label="Timer"><BoardIcon name="timer" /></button>
+                {railPop === 'timer' && <TimerPicker onStart={startTimer} onClose={() => setRailPop(null)} error={timerError} />}
+              </div>
+            )}
             <span className="rail-sep" />
             <div className="rail-item">
               <button className={`tool icon ${railPop === 'style' ? 'active' : ''}`} onClick={() => setRailPop((v) => (v === 'style' ? null : 'style'))} title="Colour and thickness" aria-label="Colour">

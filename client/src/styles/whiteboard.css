@@ -601,3 +601,76 @@ select.tool { appearance: auto; padding: 5px 8px; }
 .audio-pick-refresh { flex: none; border: 1px solid #e7e4ef; background: #f6f5fa; color: #3b3650; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
 .audio-pick-refresh:disabled { opacity: .5; cursor: default; }
 .popover-item-text .audio-pick-label { white-space: normal; overflow-wrap: anywhere; }
+
+/* Board timer (BoardTimer.jsx): bottom centre, clear of the rail, the zoom
+   group and a call's controls (top) and videos (right). */
+.board-timer {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  box-sizing: border-box;
+  padding: 0 8px 0 14px;
+  background: #ffffff;
+  color: #14453f;
+  border: 1px solid #e7e4ef;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(30, 20, 70, 0.14);
+  white-space: nowrap;
+}
+.board-timer:not(:has(.board-timer-actions)) { padding-right: 16px; }
+.board-timer-icon { display: inline-flex; color: #14453f; opacity: 0.7; }
+.board-timer-icon svg { width: 18px; height: 18px; }
+.board-timer-time { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; min-width: 3.2ch; }
+.board-timer-note { font-size: 12px; color: #6f6a80; }
+.board-timer.paused .board-timer-time { opacity: 0.55; }
+.board-timer.soon .board-timer-time { color: #c2185b; }
+.board-timer.done { background: #ffd5ed; border-color: #f4b9d9; animation: board-timer-ring 0.9s ease-in-out 4; }
+.board-timer.done .board-timer-time { font-size: 18px; }
+@keyframes board-timer-ring {
+  0%, 100% { box-shadow: 0 8px 24px rgba(30, 20, 70, 0.14); }
+  50% { box-shadow: 0 0 0 8px rgba(244, 185, 217, 0.55), 0 8px 24px rgba(30, 20, 70, 0.14); }
+}
+@media (prefers-reduced-motion: reduce) { .board-timer.done { animation: none; } }
+.board-timer-actions { display: flex; align-items: center; gap: 2px; margin-left: 4px; padding-left: 8px; border-left: 1px solid #ebe8f2; }
+.board-timer-actions button {
+  height: 32px; min-width: 32px; padding: 0 8px;
+  border: none; border-radius: 999px; background: transparent;
+  color: #3b3650; font: inherit; font-size: 13px; cursor: pointer;
+}
+.board-timer-actions button:hover { background: #f1eff7; }
+.board-timer.done .board-timer-actions { border-left-color: #f4b9d9; }
+.board-timer.done .board-timer-actions button:hover { background: rgba(255, 255, 255, 0.6); }
+/* A narrower window: above the zoom group instead of beside it. */
+@media (max-width: 1100px) {
+  .board-timer { left: auto; right: 12px; transform: none; bottom: 66px; }
+}
+/* Phone (no toolbars): top right, beside the Back pill. */
+.board-timer.phone { top: 10px; right: 10px; bottom: auto; left: auto; transform: none; height: 40px; padding: 0 12px; }
+.board-timer.phone .board-timer-time { font-size: 18px; }
+.board-timer.phone .board-timer-actions { padding-left: 4px; }
+
+.rail-timer { width: 236px; }
+.board-rail .rail-timer { top: -40px; }
+.timer-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.timer-preset {
+  padding: 8px 0; border: 1px solid #e2deec; border-radius: 9px; background: #faf9fd;
+  color: #1f1b2e; font: inherit; font-size: 14px; cursor: pointer;
+}
+.timer-preset:hover { background: #ece6ff; border-color: #d6ccff; }
+.timer-custom { display: flex; align-items: center; gap: 6px; margin: 10px 0 6px; }
+.timer-custom input {
+  width: 56px; box-sizing: border-box; padding: 7px 8px; border: 1px solid #e2deec; border-radius: 9px;
+  background: #faf9fd; color: #1f1b2e; font: inherit; font-size: 14px; text-align: center;
+}
+.timer-custom span { color: #6f6a80; }
+.timer-start {
+  flex: 1; padding: 8px 0; border: none; border-radius: 9px; background: #14453f; color: #ffffff;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.timer-start:disabled { opacity: 0.4; cursor: default; }
