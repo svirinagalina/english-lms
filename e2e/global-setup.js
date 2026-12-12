@@ -5,6 +5,7 @@ import { writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { migrate, seed, startServer, prisma, PASSWORD } from '../server/test/helpers.js'
 import { API_PORT, WEB_PORT } from './playwright.config.js'
+import { startFakeDrive } from './fakeDrive.js'
 
 export default async function globalSetup() {
   // Locally the database may not exist yet; creating an existing one just fails.
@@ -40,7 +41,19 @@ export default async function globalSetup() {
     }
   })
 
-  const server = await startServer({ PORT: String(API_PORT), CLIENT_ORIGIN: `http://localhost:${WEB_PORT}`, TEXTBOOK_DISK_RESERVE_BYTES: '1' })
+  // School A's «Google Drive» panel, on a fake Google (fakeDrive.js).
+  const drive = await startFakeDrive()
+  const server = await startServer({
+    PORT: String(API_PORT),
+    CLIENT_ORIGIN: `http://localhost:${WEB_PORT}`,
+    TEXTBOOK_DISK_RESERVE_BYTES: '1',
+    GOOGLE_DRIVE_TEST_API: drive.url,
+    GOOGLE_DRIVE_CLIENT_ID: 'c',
+    GOOGLE_DRIVE_CLIENT_SECRET: 's',
+    GOOGLE_DRIVE_REFRESH_TOKEN: 'r',
+    GOOGLE_DRIVE_FOLDER_ID: 'root',
+    GOOGLE_DRIVE_SCHOOL_ID: schoolA.id
+  })
   const ids = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, { id: v.id, email: v.email, name: v.name }]))
   writeFileSync(new URL('./.seed.json', import.meta.url), JSON.stringify({
     password: PASSWORD,
@@ -49,11 +62,14 @@ export default async function globalSetup() {
     unitId: unit.id,
     unit2Id: unit2.id,
     boardId: board.id,
-    wordSetId: words.id
+    wordSetId: words.id,
+    driveApi: drive.url,
+    driveBookBytes: drive.bytes
   }, null, 2))
 
   return async () => {
     await server.stop()
+    await drive.stop()
     await prisma.$disconnect()
   }
 }

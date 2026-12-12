@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Panel from './Panel'
 import { fileSize } from '../utils/format'
@@ -19,11 +20,24 @@ export default function DriveFiles() {
   )
 }
 
+// Where the panel was (folder, search, the PDF opened), kept for this tab: a
+// PDF opens in the reader in the same tab, and Back returns to that row.
+const PLACE = 'lms-drive-place'
+function lastPlace() {
+  try { return JSON.parse(sessionStorage.getItem(PLACE) || '{}') } catch { return {} }
+}
+function keepPlace(place) {
+  try { sessionStorage.setItem(PLACE, JSON.stringify(place)) } catch { /* not kept */ }
+}
+
 function DriveBrowser() {
-  const [folder, setFolder] = useState('')
+  const [start] = useState(lastPlace)
+  const [folder, setFolder] = useState(start.folder ?? '')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(start.q ?? '')
+  const shownFolder = useRef(folder)
+  const backTo = useRef(start.opened ?? null)
   const [playing, setPlaying] = useState(null)
   // The whole tree, fetched as soon as the panel opens so that a search is
   // ready by the time something is typed.
@@ -33,15 +47,38 @@ function DriveBrowser() {
   const load = (id) => {
     setError('')
     setData(null)
-    api.drive(id).then(setData).catch((err) => setError(err.message))
+    api.drive(id).then(setData).catch((err) => {
+      // The folder kept from last time is gone from the Drive: start at the top.
+      if (id && id === start.folder) { start.folder = ''; setFolder('') } else setError(err.message)
+    })
   }
   const loadAll = (fresh = false) => {
     setAll(null)
     api.driveAll('any', fresh).then((r) => setAll(r.items ?? [])).catch((err) => setError(err.message))
   }
   useEffect(() => { loadAll() }, [])
-  useEffect(() => { load(folder); setQ(''); setPlaying(null) }, [folder])
+  useEffect(() => {
+    load(folder)
+    setPlaying(null)
+    // Another folder clears the search; the search typed before opening a
+    // PDF survives the way back.
+    if (shownFolder.current !== folder) setQ('')
+    shownFolder.current = folder
+  }, [folder])
+  useEffect(() => { keepPlace({ folder, q }) }, [folder, q])
   const searching = q.trim().length > 0
+  const listed = searching ? all : data
+  // Back from the reader: the page scrolls to the PDF's row once the list is
+  // there again.
+  useEffect(() => {
+    if (listed == null || !backTo.current) return
+    const id = backTo.current
+    backTo.current = null
+    requestAnimationFrame(() => {
+      const row = [...(listRef.current?.querySelectorAll('[data-drive-id]') ?? [])].find((el) => el.dataset.driveId === id)
+      row?.scrollIntoView({ block: 'center' })
+    })
+  }, [listed])
 
   // One recording at a time.
   const playOnlyThis = (event) => {
@@ -78,7 +115,7 @@ function DriveBrowser() {
       {!searching && data && items.length === 0 && <p className="muted">This folder has no PDFs or audio yet.</p>}
       <div className="list">
         {items.map((item) => (
-          <div key={item.id}>
+          <div key={item.id} data-drive-id={item.id}>
             <div className="row">
               <div>
                 <span className="drive-icon" aria-hidden="true">{item.kind === 'folder' ? '📁' : item.kind === 'pdf' ? '📄' : '🎧'}</span>
@@ -90,7 +127,7 @@ function DriveBrowser() {
               </div>
               <div className="row-actions">
                 {item.kind === 'folder' && <button type="button" className="ghost" onClick={() => setFolder(item.id)}>Open</button>}
-                {item.kind === 'pdf' && <a className="ghost button" href={api.driveFileUrl(item.id)} target="_blank" rel="noreferrer">Open PDF</a>}
+                {item.kind === 'pdf' && <Link className="ghost button" to={`/read/drive/${encodeURIComponent(item.id)}`} state={{ name: item.name }} onClick={() => keepPlace({ folder, q, opened: item.id })}>Open PDF</Link>}
                 {item.kind === 'audio' && <button type="button" className="ghost" aria-expanded={playing === item.id} onClick={() => setPlaying(playing === item.id ? null : item.id)}>{playing === item.id ? 'Hide player' : 'Play'}</button>}
               </div>
             </div>

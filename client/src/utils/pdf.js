@@ -6,20 +6,51 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 // pdf.js is half a megabyte: it loads the first time a textbook is touched.
 let libPromise = null
-function lib() {
+export function pdfLib() {
   if (!libPromise) {
     libPromise = import('pdfjs-dist/legacy/build/pdf.mjs').then((pdfjs) => { pdfjs.GlobalWorkerOptions.workerSrc = workerUrl; return pdfjs })
   }
   return libPromise
+}
+const lib = pdfLib
+
+// Decoders of scanned pages (JBIG2, JPEG 2000), character maps and the
+// standard fonts, copied into public/pdfjs by scripts/copy-pdfjs.js. Without
+// them a scanned book's pages come out blank.
+const ASSETS = {
+  wasmUrl: '/pdfjs/wasm/',
+  cMapUrl: '/pdfjs/cmaps/',
+  cMapPacked: true,
+  standardFontDataUrl: '/pdfjs/standard_fonts/',
+  iccUrl: '/pdfjs/iccs/'
 }
 
 const open = new Map() // url → Promise<PDFDocumentProxy>
 
 export function openPdf(url) {
   if (!open.has(url)) {
-    open.set(url, lib().then((pdfjs) => pdfjs.getDocument({ url, withCredentials: true }).promise).catch((err) => { open.delete(url); throw err }))
+    open.set(url, lib().then((pdfjs) => pdfjs.getDocument({ url, withCredentials: true, ...ASSETS }).promise).catch((err) => { open.delete(url); throw err }))
   }
   return open.get(url)
+}
+
+// A book opened to be read (pages/PdfReader.jsx): only the parts the pages on
+// screen need are fetched, 1 MiB at a time (the server answers Range — from
+// the disk for a textbook, from Google Drive for a Drive file), never the
+// whole file up front. Returns pdf.js's loading task: `.promise` is the
+// document, `.destroy()` lets it all go when the reader closes.
+export async function openPdfForReading(url, onProgress) {
+  const pdfjs = await lib()
+  const task = pdfjs.getDocument({
+    url,
+    withCredentials: true,
+    rangeChunkSize: 1 << 20,
+    disableAutoFetch: true,
+    disableStream: true,
+    ...ASSETS
+  })
+  if (onProgress) task.onProgress = onProgress
+  return task
 }
 
 // A file on this computer is read a bit at a time, never whole: a book can be

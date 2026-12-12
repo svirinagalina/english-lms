@@ -6,8 +6,8 @@ import { useFestive } from '../utils/festive'
 // no script runs per frame. Never in a call, on a board, in Writing or a
 // test: those pages are left completely still (Galina, 2026-12-06). The
 // stylesheet hides it there too, as a second guard, and on phones shows
-// every other flake.
-const QUIET = /^\/(call|lesson|try-board|trainer|ielts)(\/|$)|^\/classroom\/[^/]+\/homework/
+// every other flake. Nor in the PDF reader (/read/…): reading stays still too.
+const QUIET = /^\/(call|lesson|try-board|trainer|ielts|read)(\/|$)|^\/classroom\/[^/]+\/homework/
 
 // The same scatter on every visit: a small fixed pseudo-random sequence.
 let seed = 7

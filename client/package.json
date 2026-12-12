@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/precompress.js",
     "preview": "vite preview",
-    "prebuild": "node scripts/copy-mediapipe.js && node scripts/copy-tesseract.js"
+    "prebuild": "node scripts/copy-mediapipe.js && node scripts/copy-tesseract.js && node scripts/copy-pdfjs.js"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.2",

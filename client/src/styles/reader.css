@@ -1,0 +1,213 @@
+/* The PDF reader (pages/PdfReader.jsx): a bar on top, the pages in one
+   column at a comfortable width, white paper on the school's green. On a
+   phone the page buttons sit at the bottom, under the thumb. */
+
+.reader { min-height: 100vh; padding-bottom: 40px; }
+
+.reader-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.reader-back {
+  flex: 0 0 auto;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+}
+.reader-back:hover { border-color: var(--accent); }
+
+.reader-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reader-controls { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+
+.reader-tool {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 18px;
+  line-height: 1;
+  border-radius: 8px;
+}
+.reader-tool:hover:not(:disabled) { border-color: var(--border); background: rgba(255, 255, 255, 0.06); }
+.reader-tool:disabled { opacity: 0.35; }
+.reader-zoom { font-size: 13px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.reader-contents-button { font-size: 14px; border-color: var(--border); flex: 0 0 auto; }
+.reader-sep { width: 1px; height: 22px; background: var(--border); margin: 0 6px; }
+
+.reader-page-no { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 0 auto; }
+.reader-page-no input {
+  width: 52px;
+  padding: 6px 4px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.reader-message { max-width: 520px; margin: 18vh auto 0; padding: 0 20px; text-align: center; }
+.reader-message p { margin-bottom: 16px; line-height: 1.5; }
+.reader-message .row-actions { justify-content: center; }
+
+/* The column: wider than the screen when zoomed in, then it scrolls sideways. */
+.reader-pages { overflow-x: auto; padding: 16px 0 0; }
+.reader-column {
+  width: max-content;
+  min-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 0 6px;
+}
+
+.reader-page {
+  position: relative;
+  flex: 0 0 auto;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 6px 22px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+}
+/* Before a page is drawn: a faint paper with its number's place. */
+.reader-page:not(.drawn) { background: #f4f2ec; }
+.reader-canvas, .reader-text { position: absolute; inset: 0; }
+.reader-canvas canvas { display: block; width: 100%; height: 100%; }
+.reader-page-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #555;
+  font-size: 14px;
+}
+
+/* The table of contents: a panel on the right; the whole screen on a phone. */
+.reader-contents-shade { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.35); }
+.reader-contents {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 100%);
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  padding: 12px 16px 24px;
+}
+.reader-contents-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.reader-contents ul { list-style: none; }
+.reader-contents ul ul { padding-left: 16px; }
+.reader-contents li .link-button, .reader-contents li > span {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 0;
+  line-height: 1.35;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+}
+.reader-contents li .link-button:hover { color: var(--accent); }
+
+@media (max-width: 720px) {
+  .reader { padding-bottom: 84px; }
+  .reader-bar { gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+  .reader-back { padding: 7px 10px; }
+  .reader-title { font-size: 14px; }
+  .reader-pages { padding-top: 8px; }
+  .reader-column { gap: 8px; }
+  /* Page and zoom buttons: a bar at the bottom of the screen. */
+  .reader-controls {
+    position: fixed;
+    left: 50%;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    padding: 4px 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  }
+  .reader-controls { gap: 2px; max-width: calc(100vw - 16px); }
+  .reader-tool { min-width: 38px; height: 40px; padding: 0 6px; }
+  .reader-zoom { min-width: 50px; }
+  .reader-sep { margin: 0 2px; }
+  .reader-page-no input { width: 46px; font-size: 16px; }
+}
+
+/* pdf.js's text layer (from pdfjs-dist/web/pdf_viewer.css, written flat):
+   the page's words, invisible, over the picture, so they can be selected
+   and copied. */
+.textLayer {
+  color-scheme: only light;
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  -moz-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer span, .textLayer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
+.textLayer ::selection { background: rgba(0, 0, 255, 0.25); background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+.textLayer br::selection { background: transparent; }
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.textLayer.selecting .endOfContent { top: 0; }
