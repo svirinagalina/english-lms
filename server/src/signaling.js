@@ -30,6 +30,8 @@ import { attachBoardTimer, timerFor } from './boardTimers.js'
 // A call that resumes within this window continues the previous session rather
 // than counting as a second lesson — reconnects should not inflate the count.
 const SESSION_RESUME_MS = 15 * 60 * 1000
+// The after-lesson push is not sent for a lesson that ended longer ago.
+const LATE_PUSH_MS = 60 * 60 * 1000
 
 function readTokenCookie(cookieHeader) {
   if (!cookieHeader) return null
@@ -44,10 +46,21 @@ function readTokenCookie(cookieHeader) {
 const groupSessions = new Map()
 
 async function openSession(classroomId, { counted = true, callId = null } = {}) {
-  const recent = await prisma.session.findFirst({
+  let recent = await prisma.session.findFirst({
     where: { classroomId },
     orderBy: { startedAt: 'desc' }
   })
+
+  // Left open by a server that stopped mid-lesson, and nobody has been back
+  // within the resume window: it ends where it stopped and this is a new
+  // lesson — it used to swallow the next one, which then went uncounted.
+  if (recent && !recent.endedAt) {
+    const endedAt = await staleSessionEnd(recent)
+    if (endedAt) {
+      await finishSession(recent, endedAt)
+      recent = { ...recent, endedAt }
+    }
+  }
 
   // A reconnect continues the session — but a trial never merges into a
   // paid lesson or the other way round.
@@ -89,13 +102,83 @@ async function closeSession(classroomId) {
     where: { classroomId, endedAt: null },
     orderBy: { startedAt: 'desc' }
   })
-  if (open) {
-    await prisma.session.update({ where: { id: open.id }, data: { endedAt: new Date() } })
-    // The lesson's summary: topics, words, mistakes, questions for next time.
-    buildSummary(open.id).catch((error) => console.error('Lesson summary failed:', error.message))
-    // And the student's phone: what the lesson added to practise.
-    notifyAfterLessonLater(open.id)
+  if (open) await finishSession(open)
+}
+
+// Ends a session (once, whoever gets there first) at the moment given.
+async function finishSession(session, endedAt = new Date()) {
+  const { count } = await prisma.session.updateMany({ where: { id: session.id, endedAt: null }, data: { endedAt } })
+  if (!count) return false
+  // The lesson's summary: topics, words, mistakes, questions for next time.
+  buildSummary(session.id).catch((error) => console.error('Lesson summary failed:', error.message))
+  // And the student's phone: what the lesson added to practise — not for a
+  // lesson that ended long ago (a session closed after a server stop).
+  if (Date.now() - endedAt.getTime() < LATE_PUSH_MS) notifyAfterLessonLater(session.id)
+  return true
+}
+
+// Someone is on a call of this session right now: its classroom's call, or
+// the group call it was opened in.
+function sessionLive(session) {
+  for (const socket of signalingIo?.sockets.sockets.values() ?? []) {
+    if (!socket.data.inCall) continue
+    if (socket.data.classroomId === session.classroomId) return true
+    if (session.callId && socket.data.callId === session.callId) return true
   }
+  for (const [roomId, classroomIds] of groupSessions) {
+    if (classroomIds.includes(session.classroomId) && callRoomSize(roomId.slice('call:'.length))) return true
+  }
+  return false
+}
+
+// When someone was last on a call of this session: the calls of its
+// classroom (a new link within the resume window continues the same
+// session) and its group call. Call.lastActiveAt is written every minute
+// while someone is in (touchLiveCalls), so it outlives a server stop.
+async function sessionLastActive(session) {
+  const calls = await prisma.call.findMany({
+    where: {
+      AND: [
+        { OR: [{ classroomId: session.classroomId }, ...(session.callId ? [{ id: session.callId }] : [])] },
+        { OR: [{ lastActiveAt: { gte: session.startedAt } }, { createdAt: { gte: new Date(session.startedAt.getTime() - STALE_MS) } }] }
+      ]
+    },
+    select: { id: true, lastActiveAt: true }
+  })
+  let last = session.startedAt.getTime()
+  for (const call of calls) last = Math.max(last, callLastSeen.get(call.id) ?? 0, call.lastActiveAt?.getTime() ?? 0)
+  return new Date(last)
+}
+
+// An open session nobody has been on for longer than the resume window was
+// left by a server that stopped mid-lesson (no 'disconnect' ran: a deploy,
+// or the hosting switching the machine off — 2026-12-13, Anna's lesson).
+// Returns when it really ended, or null while it may still be going on.
+async function staleSessionEnd(session) {
+  if (sessionLive(session)) return null
+  const last = await sessionLastActive(session)
+  return Date.now() - last.getTime() > SESSION_RESUME_MS ? last : null
+}
+
+// Someone is joining a classroom's call: a session a stopped server left
+// open is judged before they count as being on it — the teacher opening the
+// next lesson's call first must not make the old lesson look alive.
+async function settleLeftSession(classroomId) {
+  const open = await prisma.session.findFirst({ where: { classroomId, endedAt: null }, orderBy: { startedAt: 'desc' } })
+  const endedAt = open && await staleSessionEnd(open)
+  if (endedAt) await finishSession(open, endedAt)
+}
+
+// The sweep's part (and a check soon after a start): such sessions end
+// when someone was last there, so the next lesson is a lesson of its own.
+async function sweepSessions() {
+  const open = await prisma.session.findMany({ where: { endedAt: null } })
+  let closed = 0
+  for (const session of open) {
+    const endedAt = await staleSessionEnd(session)
+    if (endedAt && await finishSession(session, endedAt)) closed++
+  }
+  if (closed) console.log(`Closed ${closed} session(s) left open by a server stop`)
 }
 
 // Board shown in each call room: once someone with access opens it there,
@@ -146,7 +229,9 @@ const hideCursorFromStudents = (socket, boardId) => {
 // lives in memory: a deploy or restart inside those 15 minutes lost it, and a
 // call nobody ever entered (a double-clicked "Start call") never started one
 // — 47 calls had piled up open that way.
-const SWEEP_EVERY_MS = 5 * 60 * 1000
+// CALL_SWEEP_MS only for tests (a sweep they need not wait minutes for).
+const SWEEP_EVERY_MS = Number(process.env.CALL_SWEEP_MS) || 5 * 60 * 1000
+const TOUCH_EVERY_MS = Math.min(60 * 1000, SWEEP_EVERY_MS)
 const EMPTY_GRACE_MS = 15 * 60 * 1000 // after the last person left: time to reconnect
 const UNSEEN_GRACE_MS = 60 * 60 * 1000 // nobody seen in it since this server started
 const STALE_MS = 3 * 60 * 60 * 1000
@@ -200,6 +285,7 @@ export function setupSignaling(io) {
         for (const call of open) if (idle.includes(call.id)) forgetPoll(`call:${call.token}`)
         console.log(`Closed ${idle.length} idle call(s)`)
       }
+      await sweepSessions().catch((error) => console.error('Session sweep failed:', error.message))
       // Scratch boards belong to one call each; a restart can orphan them.
       const openBoards = new Set(roomBoards.values())
       const oldScratch = await prisma.board.findMany({ where: { scratch: true, updatedAt: { lt: new Date(now - SCRATCH_MAX_AGE_MS) } }, select: { id: true } })
@@ -212,8 +298,22 @@ export function setupSignaling(io) {
       console.error('Call sweep failed:', error.message)
     }
   }
-  setTimeout(sweepCalls, 60 * 1000)
+  setTimeout(sweepCalls, Math.min(60 * 1000, SWEEP_EVERY_MS))
   setInterval(sweepCalls, SWEEP_EVERY_MS)
+
+  // Every minute, the calls someone is in are marked as active in the
+  // database: a server that stops mid-lesson leaves the lesson's real end
+  // behind (sessionLastActive), not the last 5-minute sweep before it.
+  const touchLiveCalls = async () => {
+    const live = new Set()
+    for (const socket of io.sockets.sockets.values()) if (socket.data.inCall && socket.data.callId) live.add(socket.data.callId)
+    if (!live.size) return
+    const now = new Date()
+    for (const id of live) callLastSeen.set(id, now.getTime())
+    await prisma.call.updateMany({ where: { id: { in: [...live] }, endedAt: null }, data: { lastActiveAt: now } })
+      .catch((error) => console.error('Call activity not saved:', error.message))
+  }
+  setInterval(touchLiveCalls, TOUCH_EVERY_MS)
 
   // Open sockets per address: a tab holds one, a school's class a few dozen.
   const socketsPerIp = new Map()
@@ -330,6 +430,8 @@ const PARTNER_BLOCKED_EVENTS = new Set(['call:start', 'drawing', 'board:add', 'b
 
       const profile = await prisma.user.findUnique({ where: { id: user.id }, select: { name: true } })
       socket.data.name = profile?.name ?? 'Participant'
+
+      if (call.classroom) await settleLeftSession(call.classroom.id).catch((error) => console.error('Could not close a left session:', error.message))
 
       // Calls tied to a student's classroom count as lessons (trials do not)
       // — once the student is actually there. A teacher who opened the call
