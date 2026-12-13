@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { RichText } from '../components/CourseActivities'
 import { TaskView, TeacherPrompts } from './tasks'
+import { useAnswerKeySwitch } from '../utils/answerKey'
 import { TASK_INFO, shareToBand, rawToBand, clampBand, roundHalf, oldScale } from './shared'
 import '../styles/toefl.css'
 
@@ -16,6 +17,20 @@ function ModeSwitch({ mode, setMode, disabled }) {
       <button type="button" disabled={disabled} className={mode === 'test' ? 'on' : ''} onClick={() => setMode('test')}>Test Mode</button>
       <button type="button" disabled={disabled} className={mode === 'study' ? 'on' : ''} onClick={() => setMode('study')}>Study Mode</button>
     </div>
+  )
+}
+
+// Teachers only: hides the right answers, explanations, scripts and prompts
+// they see in the exercise (the same switch as «Hide answers» at the top of
+// the lesson, kept per browser).
+function AnswersToggle() {
+  const sw = useAnswerKeySwitch()
+  if (!sw) return null
+  return (
+    <button type="button" className={`ghost toefl-answers ${sw.hidden ? '' : 'on'}`} onClick={sw.toggle}
+      title={sw.hidden ? 'Show the right answers and explanations (only teachers see them)' : 'Hide the right answers and explanations, e.g. while sharing your screen'}>
+      {sw.hidden ? 'Show answers' : 'Hide answers'}
+    </button>
   )
 }
 
@@ -51,6 +66,7 @@ export function ToeflSetBlock({ block }) {
           <strong className="toefl-title">{p.title ?? info.name}</strong>
         </div>
         <div className="toefl-head-actions">
+          <AnswersToggle />
           {run > 0 && !result && <StopButton onStop={() => setRun(0)} />}
           <ModeSwitch mode={mode} setMode={setMode} disabled={run > 0 && !result} />
         </div>
@@ -174,7 +190,8 @@ export function ToeflTestBlock({ block }) {
   if (!steps) {
     return (
       <div className="course-block toefl-block">
-        <div className="toefl-head"><div><div className="toefl-kicker">Simulation test</div><strong className="toefl-title">{test.title}</strong></div></div>
+        <div className="toefl-head"><div><div className="toefl-kicker">Simulation test</div><strong className="toefl-title">{test.title}</strong></div>
+          <div className="toefl-head-actions"><AnswersToggle /></div></div>
         <div className="toefl-intro">
           <p>A full TOEFL iBT test in the 2026 format: Reading → Listening → Writing → Speaking. Reading and Listening are adaptive:
             the second module is harder or easier depending on how you did in the first. You get a band for each section (1–6),
@@ -193,6 +210,7 @@ export function ToeflTestBlock({ block }) {
           <strong className="toefl-title">{step.kind === 'results' ? 'Your results' : SECTION_NAME[step.section]}{step.kind === 'task' ? ` · ${TASK_INFO[step.task.task]?.name}` : ''}</strong></div>
         <div className="toefl-head-actions">
           {step.kind === 'task' && step.module !== 'tasks' && <span className="muted">Module {step.module === 'routing' ? 1 : 2}</span>}
+          {step.kind !== 'results' && <AnswersToggle />}
           {step.kind !== 'results' && <StopButton what="test" onStop={() => { setSteps(null); setWaiting(false) }} />}
         </div>
       </div>

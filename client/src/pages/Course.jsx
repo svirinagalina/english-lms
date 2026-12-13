@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
-import { AnswerKeyContext, useAnswerKey } from '../utils/answerKey'
+import { AnswerKeyContext, AnswerKeySwitchContext, useAnswerKey } from '../utils/answerKey'
 import Panel from '../components/Panel'
 import { api } from '../api'
 import Nav from '../components/Nav'
@@ -482,6 +482,7 @@ export default function Course() {
               {lesson.blocks.length === 0 && lesson.exercises.length === 0 && (
                 <p className="muted">No material for this lesson yet.</p>
               )}
+              <AnswerKeySwitchContext.Provider value={staff ? { hidden: answersHidden, toggle: toggleAnswers } : null}>
               <AnswerKeyContext.Provider value={staff && !answersHidden}>
                 {lesson.blocks.map((block) => <Block key={block.id} block={block} />)}
                 {lesson.exercises.length > 0 && (
@@ -491,6 +492,7 @@ export default function Course() {
                   </div>
                 )}
               </AnswerKeyContext.Provider>
+              </AnswerKeySwitchContext.Provider>
             </>
           ) : (
             <p className="muted">Select a lesson.</p>
