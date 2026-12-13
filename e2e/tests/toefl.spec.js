@@ -84,9 +84,19 @@ test('a teacher sees the interview questions as text, a student does not', async
   await expect(block.locator('.toefl-task')).toBeVisible()
   await expect(prompts.locator('li.on')).toHaveText(first)
 
-  await page.getByRole('button', { name: 'Hide answers' }).click()
+  // The block's own switch (2026-12-13, next to Test/Study Mode): flipped
+  // mid-exercise, the run goes on and the lesson's top button follows.
+  await block.getByRole('button', { name: 'Hide answers' }).click()
   await expect(prompts).toHaveCount(0)
-  await page.getByRole('button', { name: 'Show answers' }).click()
+  await expect(block.locator('.toefl-task')).toBeVisible()
+  await expect(page.locator('.answers-toggle')).toHaveText('Show answers')
+  await block.getByRole('button', { name: 'Show answers' }).click()
+  await expect(prompts).toBeVisible()
+  // The button at the top of the lesson still does the same.
+  await page.locator('.answers-toggle').click()
+  await expect(prompts).toHaveCount(0)
+  await expect(block.locator('.toefl-answers')).toHaveText('Show answers')
+  await page.locator('.answers-toggle').click()
   await expect(prompts).toBeVisible()
 
   await page.context().clearCookies()
@@ -94,6 +104,7 @@ test('a teacher sees the interview questions as text, a student does not', async
   await page.goto(`/courses/${courseId}?lesson=13`)
   await expect(block.getByRole('button', { name: 'Start' })).toBeVisible()
   await expect(block.locator('.toefl-teacher-prompts')).toHaveCount(0)
+  await expect(page.locator('.toefl-answers, .answers-toggle')).toHaveCount(0)
   await block.getByRole('button', { name: 'Start' }).click()
   await expect(block.locator('.toefl-task')).toBeVisible()
   await expect(page.getByText(first)).toHaveCount(0)
