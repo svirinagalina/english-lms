@@ -73,7 +73,19 @@ export async function seed() {
 // needs — no API keys from .env reach it.
 export async function startServer(extraEnv = {}) {
   // The browser tests (e2e/) need a known port for the client's proxy.
-  const port = Number(extraEnv.PORT) || 41000 + Math.floor(Math.random() * 2000)
+  if (extraEnv.PORT) return launchServer(Number(extraEnv.PORT), extraEnv)
+  // A random port can be taken — on Linux 41000–42999 is inside the range
+  // outgoing connections use (CI, 2026-12-13: EADDRINUSE) — so try another.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await launchServer(41000 + Math.floor(Math.random() * 2000), extraEnv)
+    } catch (error) {
+      if (attempt >= 5 || !/EADDRINUSE/.test(error.message)) throw error
+    }
+  }
+}
+
+async function launchServer(port, extraEnv) {
   const child = spawn(process.execPath, ['src/index.js'], {
     cwd: serverDir,
     env: {
