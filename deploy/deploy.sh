@@ -38,25 +38,63 @@ fi
 # A deploy restarts the server and drops every call in progress (it cut a
 # lesson on 2026-10-05). Refuse while anyone was in a call in the last 3
 # minutes — call pages report to the diag log every 30 s. FORCE=1 overrides.
+#
+# No answer is not "no lesson" (2026-12-13: srv3 was switched off, the check's
+# ssh failed silently, and the deploy went ahead): if the server can't be
+# reached or the log can't be read, refuse too. Only a running app with no
+# recent call lines — or no app running at all — lets the deploy go on.
 if [ "${FORCE:-0}" != "1" ]; then
-  # Call pages report every 30 s with "peers":N — someone alone in a
-  # forgotten tab (peers 0) is not a lesson.
-  BUSY=$($SSH_CMD "$REMOTE" 'docker exec srv3-lms-app sh -c "cat /app/diag/diag-$(date +%Y-%m).log /app/uploads/diag/diag-$(date +%Y-%m).log 2>/dev/null | grep -v diag-thumb | grep \" call=\" | tail -200"' 2>/dev/null | python3 -c '
+  # Run on the server. The two newest month files: in the first minutes of a
+  # month the last calls are still in the previous one. DIAG-READ is printed
+  # only after the log was read.
+  read -r -d '' LESSON_PROBE <<'PROBE' || true
+if [ "$(docker inspect -f '{{.State.Running}}' srv3-lms-app 2>/dev/null)" != true ]; then echo APP-NOT-RUNNING; exit 0; fi
+docker exec srv3-lms-app sh -c 'cd /app/diag || exit 4
+files=$(ls diag-*.log 2>/dev/null | tail -2)
+[ -z "$files" ] || cat $files | grep -v diag-thumb | grep " call=" | tail -200
+exit 0' || exit 3
+echo DIAG-READ
+PROBE
+  if CALL_LINES=$($SSH_CMD -o ConnectTimeout=15 "$REMOTE" "$LESSON_PROBE"); then PROBE_STATUS=0; else PROBE_STATUS=$?; fi
+  if [ "$PROBE_STATUS" = 255 ]; then
+    echo "!! Could not reach the server to check whether a lesson is on. Nothing was deployed."
+    echo "!! Try again when 'ssh $REMOTE' works, or run with FORCE=1 if you know no lesson is on."
+    exit 1
+  fi
+  case "$CALL_LINES" in
+    *APP-NOT-RUNNING*)
+      echo "==> The app is not running on the server, so no lesson can be on." ;;
+    *DIAG-READ*)
+      # Call pages report every 30 s with "peers":N — someone alone in a
+      # forgotten tab (peers 0) is not a lesson.
+      if ! BUSY=$(printf '%s\n' "$CALL_LINES" | python3 -c '
 import sys, re, datetime
 now = datetime.datetime.now(datetime.timezone.utc)
 for line in sys.stdin:
     m = re.match(r"(\S+?)(?:\.\d+)?Z ", line)
     p = re.search(r"\"peers\":(\d+)", line)
     if not m or not p: continue
-    t = datetime.datetime.fromisoformat(m.group(1)).replace(tzinfo=datetime.timezone.utc)
+    try:
+        t = datetime.datetime.fromisoformat(m.group(1)).replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        continue
     if (now - t).total_seconds() < 180 and int(p.group(1)) > 0:
         print(line[:24]); break
-' || true)
-  if [ -n "$BUSY" ]; then
-    echo "!! A lesson is in progress (someone was in a call with others at $BUSY UTC). Deploying now would drop it."
-    echo "!! Wait until the lesson ends, or run with FORCE=1."
-    exit 1
-  fi
+'); then
+        echo "!! Could not read the call log to check whether a lesson is on. Nothing was deployed."
+        echo "!! Run with FORCE=1 if you know no lesson is on."
+        exit 1
+      fi
+      if [ -n "$BUSY" ]; then
+        echo "!! A lesson is in progress (someone was in a call with others at $BUSY UTC). Deploying now would drop it."
+        echo "!! Wait until the lesson ends, or run with FORCE=1."
+        exit 1
+      fi ;;
+    *)
+      echo "!! The server answered, but its call log could not be read (status $PROBE_STATUS). Nothing was deployed."
+      echo "!! Run with FORCE=1 if you know no lesson is on."
+      exit 1 ;;
+  esac
 fi
 
 echo "==> Building the client"
