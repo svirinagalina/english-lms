@@ -521,7 +521,18 @@ function fitElement(element, box) {
   }
 
   if (element.type === 'note') {
-    return { ...element, x: box.x, y: box.y, w: Math.max(60, box.w), h: Math.max(60, box.h) }
+    const next = { ...element, x: box.x, y: box.y, w: Math.max(60, box.w), h: Math.max(60, box.h) }
+    // A mistake note's text grows and shrinks with the note (Galina
+    // 2026-12-14: «когда увеличиваешь поле заметки с ошибкой, шрифт
+    // увеличивается автоматически»). Only a proportional resize scales it;
+    // a side handle or a Shift-stretch just reshapes the box and rewraps.
+    if (element.mistakeId && Math.abs(sx - sy) < 0.05) {
+      const size = element.fontSize ?? 18
+      const fontSize = Math.max(8, Math.min(MAX_FONT_SIZE, size * sy))
+      next.fontSize = fontSize
+      if (/(^|\n)\{\{size:/.test(element.text ?? '')) next.text = scaleLineSizes(element.text, fontSize / size)
+    }
+    return next
   }
 
   if (element.type === 'text') {
@@ -3062,7 +3073,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       pointer.moved = true
       // Images, text and any group keep proportions; hold Shift to stretch. A lone shape is free.
       const lone = pointer.originals.length === 1 ? pointer.originals[0] : null
-      const proportional = !lone || lone.type === 'image' || lone.type === 'text' || lone.type === 'sticker' || lone.type === 'audio'
+      const proportional = !lone || lone.type === 'image' || lone.type === 'text' || lone.type === 'sticker' || lone.type === 'audio' || (lone.type === 'note' && Boolean(lone.mistakeId))
       const box = pointer.edge
         ? resizeBoxEdge(pointer.start, pointer.edge, point)
         : resizeBox(pointer.start, pointer.corner, point, proportional !== event.shiftKey)
