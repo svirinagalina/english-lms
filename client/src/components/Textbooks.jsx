@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Panel from './Panel'
 import { pdfPageCount } from '../utils/pdf'
@@ -8,7 +9,22 @@ import { fileSize } from '../utils/format'
 import BookAudio from './BookAudio'
 import UploadProgress from './UploadProgress'
 
+// The book last opened in the reader, kept for this tab: Back from the
+// reader scrolls to its row again.
+const OPENED = 'lms-textbooks-opened'
+function lastOpened() {
+  try { return sessionStorage.getItem(OPENED) } catch { return null }
+}
+function keepOpened(id) {
+  try {
+    if (id) sessionStorage.setItem(OPENED, id)
+    else sessionStorage.removeItem(OPENED)
+  } catch { /* not kept */ }
+}
+
 // The school's textbooks: PDFs and their audio, uploaded and opened here.
+// A book opens in the platform's own reader (/read/textbook/:id), in the same
+// tab, like the Google Drive panel's PDFs.
 export default function Textbooks() {
   const { user } = useAuth()
   const admin = user.role === 'OWNER' || user.role === 'PARTNER'
@@ -20,9 +36,24 @@ export default function Textbooks() {
   const [renaming, setRenaming] = useState(null)
   const [draft, setDraft] = useState('')
   const fileRef = useRef(null)
+  const listRef = useRef(null)
+  const [opened] = useState(lastOpened)
+  const backTo = useRef(opened)
 
   const refresh = () => api.textbooks().then(({ textbooks, storage }) => { setBooks(textbooks); setStorage(storage) }).catch((err) => setError(err.message))
   useEffect(() => { refresh() }, [])
+  // Back from the reader: the page scrolls to the book's row once the list is
+  // there again.
+  useEffect(() => {
+    if (books == null || !backTo.current) return
+    const id = backTo.current
+    backTo.current = null
+    keepOpened(null)
+    requestAnimationFrame(() => {
+      const row = [...(listRef.current?.querySelectorAll('[data-book-id]') ?? [])].find((el) => el.dataset.bookId === id)
+      row?.scrollIntoView({ block: 'center' })
+    })
+  }, [books])
 
   const upload = async (file) => {
     if (!file) return
@@ -80,9 +111,9 @@ export default function Textbooks() {
       {error && <div className="error" style={{ marginBottom: 10 }}>{error}</div>}
       {storage && storage.usedBytes > 0 && <p className="muted">The school uses {fileSize(storage.usedBytes)} of {fileSize(storage.limitBytes)}.</p>}
       {books && books.length === 0 && <p className="muted">No textbooks yet.</p>}
-      <div className="list">
+      <div className="list" ref={listRef}>
         {(books ?? []).map((book) => (
-          <div key={book.id}>
+          <div key={book.id} data-book-id={book.id}>
             <div className="row">
               {renaming === book.id ? (
                 <form className="row-actions" style={{ flex: 1 }} onSubmit={(e) => { e.preventDefault(); saveTitle(book.id) }}>
@@ -100,7 +131,7 @@ export default function Textbooks() {
                     </div>
                   </div>
                   <div className="row-actions">
-                    <a className="ghost button" href={api.textbookFileUrl(book.id)} target="_blank" rel="noreferrer">Open PDF</a>
+                    <Link className="ghost button" to={`/read/textbook/${encodeURIComponent(book.id)}`} state={{ name: book.title }} onClick={() => keepOpened(book.id)}>Open PDF</Link>
                     <button className="ghost" aria-expanded={listening === book.id} onClick={() => setListening(listening === book.id ? null : book.id)}>Audio{book.audioCount ? ` (${book.audioCount})` : ''}</button>
                     <button className="ghost" onClick={() => { setDraft(book.title); setRenaming(book.id) }}>Rename</button>
                     <button className="ghost" onClick={() => remove(book)}>Delete</button>

@@ -77,15 +77,59 @@ test('a teacher uploads a book larger than one piece, adds audio and listens to 
   expect(played.time).toBeGreaterThan(0)
 })
 
-test('the book opens from its row, and is read in ranges', async ({ page }) => {
-  const panel = await openTextbooks(page)
-  const href = await panel.locator('.row', { hasText: 'Big book' }).getByRole('link', { name: 'Open PDF' }).getAttribute('href')
+test('the book file is served whole and in ranges', async ({ page }) => {
+  await signIn(page, 'teacher')
+  const book = await prisma.textbook.findFirst({ where: { title: 'Big book' } })
+  const href = `/api/textbooks/${book.id}/file`
   const whole = await page.request.get(href)
   expect(whole.status()).toBe(200)
   expect(whole.headers()['content-type']).toBe('application/pdf')
   const part = await page.request.get(href, { headers: { range: 'bytes=0-7' } })
   expect(part.status()).toBe(206)
   expect((await part.body()).toString()).toBe('%PDF-1.4')
+})
+
+// Galina, 2026-12-14: «переключи Textbooks на ту же читалку» — the reader
+// built for the Google Drive panel.
+test('Open PDF reads the book in the platform reader, in the same tab, and Back returns to its row', async ({ page }) => {
+  const ranges = []
+  page.on('request', (request) => {
+    if (/\/api\/textbooks\/[^/]+\/file$/.test(new URL(request.url()).pathname)) ranges.push(request.headers().range ?? null)
+  })
+  const panel = await openTextbooks(page)
+  const tabs = page.context().pages().length
+  await panel.locator('[data-book-id]', { hasText: 'Big book' }).getByRole('link', { name: 'Open PDF' }).click()
+
+  await expect(page).toHaveURL(/\/read\/textbook\/[^/]+$/)
+  const address = page.url()
+  expect(page.context().pages().length).toBe(tabs)
+  await expect(page.locator('.reader-title')).toHaveText('Big book')
+  await expect(page.locator('.reader-page')).toHaveCount(3)
+  await expect(page.locator('.reader-page').first()).toHaveClass(/drawn/)
+  // A 9 MB book is read in parts, not fetched whole.
+  expect(ranges.some((range) => range?.startsWith('bytes='))).toBe(true)
+
+  const pageBox = page.getByRole('textbox', { name: 'Page' })
+  await page.getByRole('button', { name: 'Next page' }).click()
+  await expect(pageBox).toHaveValue('2')
+
+  // Back: the home page, Textbooks still open, the book's row on screen.
+  await page.getByRole('button', { name: '← Back' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.locator('[data-book-id]', { hasText: 'Big book' })).toBeInViewport()
+
+  // Opened by its address: the name comes from the list, the place is kept.
+  await page.goto(address)
+  await expect(page.locator('.reader-title')).toHaveText('Big book')
+  await expect(pageBox).toHaveValue('2')
+})
+
+test('a student never gets the reader of a textbook', async ({ page }) => {
+  const book = await prisma.textbook.findFirst({ where: { title: 'Big book' } })
+  await signIn(page, 'student')
+  await page.goto(`/read/textbook/${book.id}`)
+  await expect(page).not.toHaveURL(/\/read\//)
+  expect((await page.request.get(`/api/textbooks/${book.id}/file`)).status()).not.toBe(200)
 })
 
 test('a connection lost in the middle of an upload costs one piece, not the file', async ({ page }) => {

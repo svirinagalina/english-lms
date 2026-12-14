@@ -19,7 +19,26 @@ import '../styles/reader.css'
 export function DriveReader() {
   const { id } = useParams()
   const { state } = useLocation()
-  return <PdfReader key={id} src={api.driveFileUrl(id)} name={state?.name} placeKey={`drive:${id}`} />
+  return <PdfReader key={id} src={api.driveFileUrl(id)} name={state?.name} placeKey={`drive:${id}`} from="Google Drive" />
+}
+
+// The Textbooks panel's «Open PDF» (2026-12-14, Galina: «переключи Textbooks
+// на ту же читалку»). The book's uploader and the school's admins only: the
+// server's /api/textbooks/:id/file decides. Opened by its address, without
+// the panel's name, the title comes from the list of books.
+export function TextbookReader() {
+  const { id } = useParams()
+  const { state } = useLocation()
+  const [listed, setListed] = useState(null)
+  useEffect(() => {
+    if (state?.name) return undefined
+    let gone = false
+    api.textbooks()
+      .then(({ textbooks }) => { if (!gone) setListed(textbooks.find((book) => book.id === id)?.title ?? null) })
+      .catch(() => {})
+    return () => { gone = true }
+  }, [id, state?.name])
+  return <PdfReader key={id} src={api.textbookFileUrl(id)} name={state?.name ?? listed} placeKey={`textbook:${id}`} from="The platform" />
 }
 
 const READING_WIDTH = 920 // px, the column at 100 %
@@ -41,23 +60,25 @@ function savePlace(key, place) {
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 
-function reason(err) {
+function reason(err, from) {
   if (err?.status === 404) return 'The file is not there any more — it may have been moved or deleted.'
-  if (err?.status === 502 || err?.status === 503 || err?.status === 504) return 'Google Drive did not answer. Try again in a minute.'
+  if (err?.status === 502 || err?.status === 503 || err?.status === 504) return `${from} did not answer. Try again in a minute.`
   if (err?.status === 401 || err?.status === 403) return 'You have no access to this file.'
   if (err?.name === 'InvalidPDFException') return 'This file is not a readable PDF.'
   if (err?.name === 'PasswordException') return 'This PDF is protected with a password.'
   return 'The PDF could not be opened. Check the connection and try again.'
 }
 
-export default function PdfReader({ src, name, placeKey }) {
+export default function PdfReader({ src, name, placeKey, from = 'The server' }) {
   const navigate = useNavigate()
   const location = useLocation()
   const saved = useMemo(() => readPlace(placeKey), [placeKey])
   const [attempt, setAttempt] = useState(0)
   const [doc, setDoc] = useState(null)
   const [error, setError] = useState(null)
-  const [title, setTitle] = useState(name || '')
+  // The name it was opened with; else the PDF's own title.
+  const [ownTitle, setOwnTitle] = useState('')
+  const title = name || ownTitle
   const [sizes, setSizes] = useState(null) // per page at scale 1: { w, h }
   const [zoom, setZoom] = useState(() => (ZOOMS.includes(saved.zoom) ? saved.zoom : 1))
   const [page, setPage] = useState(1)
@@ -71,7 +92,8 @@ export default function PdfReader({ src, name, placeKey }) {
   const anchorRef = useRef(null)
   const restoredRef = useRef(false)
 
-  // Back to where the reader was opened from (the Drive folder); straight
+  // Back to where the reader was opened from (the Drive folder, the book's
+  // row in Textbooks); straight
   // to the home page when the reader was opened by its address.
   const back = useCallback(() => {
     if (location.key !== 'default') navigate(-1)
@@ -103,7 +125,7 @@ export default function PdfReader({ src, name, placeKey }) {
         restoredRef.current = false
         setDoc(pdf)
         pdf.getOutline().then((items) => { if (!gone) setOutline(items?.length ? items : null) }).catch(() => {})
-        if (!name) pdf.getMetadata().then(({ info }) => { if (!gone && info?.Title) setTitle(info.Title) }).catch(() => {})
+        pdf.getMetadata().then(({ info }) => { if (!gone && info?.Title) setOwnTitle(info.Title) }).catch(() => {})
       })
       .catch((err) => { if (!gone) { console.warn('PDF did not open', err); setError(err ?? {}) } })
     return () => { gone = true; task?.destroy() }
@@ -291,7 +313,7 @@ export default function PdfReader({ src, name, placeKey }) {
 
       {error && (
         <div className="reader-message">
-          <p>{reason(error)}</p>
+          <p>{reason(error, from)}</p>
           <div className="row-actions">
             <button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
             <button type="button" className="ghost" onClick={back}>Back</button>

@@ -55,7 +55,7 @@ import TelegramLogin from './pages/TelegramLogin'
 import TrialBooking from './pages/TrialBooking'
 import FinishSignup from './pages/FinishSignup'
 import TrialOver from './pages/TrialOver'
-import { DriveReader } from './pages/PdfReader'
+import { DriveReader, TextbookReader } from './pages/PdfReader'
 
 // After a trial's three days without paying, only the report and Payment open.
 const OPEN_AFTER_TRIAL = /^\/(billing|report\/|plans)/
@@ -161,6 +161,7 @@ export default function App() {
       <Route path="/signup" element={user ? <Navigate to="/" replace /> : <Signup />} />
       <Route path="/dictionary" element={<RequireAuth><Dictionary /></RequireAuth>} />
       <Route path="/read/drive/:id" element={<RequireAuth roles={['OWNER', 'TEACHER']}><DriveReader /></RequireAuth>} />
+      <Route path="/read/textbook/:id" element={<RequireAuth roles={['OWNER', 'TEACHER', 'PARTNER']}><TextbookReader /></RequireAuth>} />
       <Route path="/try-board" element={<RequireAuth><TryBoard /></RequireAuth>} />
       <Route path="/forgot" element={user ? <Navigate to="/" replace /> : <ForgotPassword />} />
       <Route path="/reset/:token" element={<ResetPassword />} />
