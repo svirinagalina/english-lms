@@ -1207,6 +1207,7 @@ export default function Call() {
     // A frame that fails stops the blur and says why, instead of leaving the
     // toggle on with nothing happening.
     let frames = 0
+    let lastDelegate = null
     const fail = (stage, err) => {
       console.error(`Blur ${stage}:`, err)
       report(token, 'blur.failed', `${stage}: ${err?.message ?? err}`, { background, webgl: hasWebGL() })
@@ -1277,6 +1278,12 @@ export default function Call() {
           } else if (await videoProcessor.send(video)) {
             const spent = performance.now() - t0
             frames += 1
+            // GPU-ok only changes when the model was built again after its
+            // mask went empty (a GPU lost mid-session): say so in the log.
+            if (lastDelegate === 'GPU-ok' && videoProcessor.delegate !== 'GPU-ok') {
+              report(token, 'blur.rebuilt', background, { to: videoProcessor.delegate ?? null, mode: videoProcessor.mode ?? null })
+            }
+            lastDelegate = videoProcessor.delegate
             perf.frames = (perf.frames ?? 0) + 1
             if (perf.frames === 1) { perf.started = t0; perf.camAt = camFrames }
             perf.total += spent
@@ -1345,9 +1352,13 @@ export default function Call() {
           // carry on, instead of switching the blur off.
           if (!cpuRetried && videoProcessor.delegate !== 'CPU') {
             cpuRetried = true
-            report(token, 'blur.cpu-fallback', String(err?.message ?? err).slice(0, 200), { delegate: videoProcessor.delegate ?? null })
+            report(token, 'blur.cpu-fallback', String(err?.message ?? err).slice(0, 200), { delegate: videoProcessor.delegate ?? null, mode: videoProcessor.mode ?? null })
             try {
-              await videoProcessor.createSegmenter('CPU')
+              // In the worker mode the page has no model of its own to rebuild
+              // (2026-12-15: createImageBitmap failed after Chrome's GPU
+              // crashed, and the blur went off): move to the page path instead.
+              if (videoProcessor.mode === 'worker') videoProcessor.workerFailed(String(err?.message ?? err))
+              else await videoProcessor.createSegmenter('CPU')
               if (!cancelled) animationRef.current = requestAnimationFrame(loop)
               return
             } catch { /* fall through to giving up */ }

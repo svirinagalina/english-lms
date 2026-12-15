@@ -166,6 +166,20 @@ class VideoProcessor {
     const mean = sum / n
     this.lastMaskMean = mean
     this.lastMaskMax = max
+    // A GPU that was fine and later died (Chrome's GPU process crashed)
+    // gives an empty mask every frame: build it afresh, as in segmentWorker.js.
+    if (this.delegate === 'GPU-ok') {
+      this.deadFrames = max < 0.001 ? (this.deadFrames ?? 0) + 1 : 0
+      if (this.deadFrames >= 30) {
+        this.deadFrames = 0
+        this.maskStats = []
+        this.prevMask = null
+        this.switching = true
+        console.warn('Blur: the GPU mask went empty, building the model again')
+        this.createSegmenter('GPU').catch(() => {}).finally(() => { this.switching = false })
+      }
+      return
+    }
     this.maskStats.push({ mean, max })
     if (this.maskStats.length < 30) return
     if (this.delegate !== 'GPU') { this.maskStats = []; return }

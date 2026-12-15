@@ -32,6 +32,7 @@ let delegate = null
 let switching = false
 let maskStats = []
 let prevMask = null
+let deadFrames = 0
 
 const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
 
@@ -65,16 +66,40 @@ function checkMask(values) {
   }
   const stat = { mean: sum / n, max }
   if (switching) return stat
+  // A GPU that worked can die later in the same page: Chrome's GPU process
+  // crashed mid-lesson (2026-12-15 diag: "ImageBitmap could not be
+  // allocated", then maskMax 0 on every later call until a reload). The mask
+  // is then empty, the face goes into the blur, and GPU-ok was never judged
+  // again. Thirty all-zero frames in a row (~2 s; a real empty room still
+  // has faint confidence somewhere) → build the model afresh on the GPU,
+  // judged as at the start, which moves it to the CPU if still flat.
+  if (delegate === 'GPU-ok') {
+    deadFrames = max < 0.001 ? deadFrames + 1 : 0
+    if (deadFrames >= 30) { deadFrames = 0; rebuild('GPU') }
+    return stat
+  }
   maskStats.push(stat)
   if (maskStats.length < 30) return stat
   if (delegate !== 'GPU') { maskStats = []; return stat }
   const flat = maskStats.every((m) => m.mean > 0.985) || maskStats.every((m) => m.max < 0.5)
   maskStats = []
   if (!flat) { delegate = 'GPU-ok'; return stat }
-  switching = true
-  const old = segmenter
-  create('CPU').then(() => old?.close?.()).finally(() => { switching = false })
+  rebuild('CPU')
   return stat
+}
+
+// A new segmenter is a new wasm instance and WebGL context: frames are
+// skipped meanwhile. A GPU that hangs while being made gives way to the CPU.
+function rebuild(d) {
+  switching = true
+  maskStats = []
+  prevMask = null
+  const old = segmenter
+  withTimeout(create(d), 20000)
+    .catch(() => (d === 'CPU' ? null : create('CPU')))
+    .then(() => { if (segmenter !== old) old?.close?.() })
+    .catch(() => {})
+    .finally(() => { switching = false })
 }
 
 async function init({ wasm, model: modelUrl, delegate: wanted }) {
