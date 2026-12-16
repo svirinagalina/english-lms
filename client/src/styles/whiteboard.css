@@ -604,12 +604,20 @@ select.tool { appearance: auto; padding: 5px 8px; }
 
 /* Board timer (BoardTimer.jsx): bottom centre, clear of the rail, the zoom
    group and a call's controls (top) and videos (right). */
-.board-timer {
+/* The board's timer and, for a student, their own one beside it. */
+.board-timers {
   position: absolute;
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
   z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.board-timer {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -648,15 +656,25 @@ select.tool { appearance: auto; padding: 5px 8px; }
 .board-timer.done .board-timer-actions button:hover { background: rgba(255, 255, 255, 0.6); }
 /* A narrower window: above the zoom group instead of beside it. */
 @media (max-width: 1100px) {
-  .board-timer { left: auto; right: 12px; transform: none; bottom: 66px; }
+  .board-timers { left: auto; right: 12px; transform: none; bottom: 66px; flex-direction: column; align-items: flex-end; }
 }
 /* Phone (no toolbars): top right, beside the Back pill. */
-.board-timer.phone { top: 10px; right: 10px; bottom: auto; left: auto; transform: none; height: 40px; padding: 0 12px; }
+/* On a phone: under the Back / whole board / timer buttons, at the right. */
+.board-timers.phone { top: 58px; right: 10px; bottom: auto; left: auto; transform: none; flex-direction: column; align-items: flex-end; gap: 6px; }
+.board-timer.phone { height: 40px; padding: 0 6px 0 12px; }
+.board-timer.phone:not(:has(.board-timer-actions)) { padding-right: 12px; }
 .board-timer.phone .board-timer-time { font-size: 18px; }
 .board-timer.phone .board-timer-actions { padding-left: 4px; }
 
 .rail-timer { width: 236px; }
 .board-rail .rail-timer { top: -40px; }
+/* The picker hangs under the whole row of corner buttons, from its left edge. */
+.board-phone-corner .rail-item { position: static; }
+.board-phone-corner .board-popover { position: absolute; top: calc(100% + 8px); left: 0; }
+.board-phone-corner .rail-timer { width: min(236px, calc(100vw - 20px)); box-sizing: border-box; }
+.board-phone-corner .board-fit-phone svg { width: 16px; height: 16px; }
+.board-phone-corner .board-fit-phone.active { background: #14453f; }
+.board-timer.own { border-style: dashed; }
 .timer-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .timer-preset {
   padding: 8px 0; border: 1px solid #e2deec; border-radius: 9px; background: #faf9fd;

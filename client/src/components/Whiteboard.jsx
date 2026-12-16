@@ -11,7 +11,7 @@ import { useAuth } from '../AuthContext'
 import { api } from '../api'
 import BoardIcon from './BoardIcons'
 import { AudioPlayer, DriveAudioPicker, AUDIO_W, AUDIO_H } from './BoardAudio'
-import { TimerPicker, TimerPill, timerFromServer } from './BoardTimer'
+import { TimerPicker, TimerPill, timerFromServer, useOwnTimer } from './BoardTimer'
 
 const COLORS = ['#111827', '#ef4444', '#16a34a', '#2563eb', '#f59e0b', '#9333ea']
 // Ink drawn while the board was dark, shown dark on the white board.
@@ -1571,10 +1571,11 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
     else document.documentElement.requestFullscreen?.().catch(() => {})
   }
-  // A press anywhere outside the side panel closes its popover.
+  // A press anywhere outside the side panel (or a phone's corner buttons,
+  // where the timer lives there) closes its popover.
   useEffect(() => {
     if (!railPop) return
-    const close = (e) => { if (!e.target.closest?.('.board-rail')) setRailPop(null) }
+    const close = (e) => { if (!e.target.closest?.('.board-rail, .board-phone-corner')) setRailPop(null) }
     document.addEventListener('pointerdown', close, true)
     return () => document.removeEventListener('pointerdown', close, true)
   }, [railPop])
@@ -1920,8 +1921,10 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   const { user: me } = useAuth()
   const ownIdsRef = useRef(new Set())
 
-  // The timer is the teacher's: students only see it (the server agrees).
+  // The board's timer is the teacher's: students only see it (the server
+  // agrees). Anyone else gets a timer of their own, only on this device.
   const canRunTimer = me?.role === 'OWNER' || me?.role === 'TEACHER'
+  const ownTimer = useOwnTimer(canRunTimer ? null : boardId)
   const timerCommand = (action, seconds) => new Promise((resolve) => {
     const socket = socketRef.current
     if (!socket?.connected) return resolve({ error: 'No connection. Try again in a moment.' })
@@ -1931,7 +1934,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   })
   const startTimer = async (seconds) => {
     setTimerError('')
-    const response = await timerCommand('start', seconds)
+    const response = canRunTimer ? await timerCommand('start', seconds) : ownTimer.command('start', seconds)
     if (response.error) setTimerError(response.error)
     else setRailPop(null)
   }
@@ -1939,6 +1942,13 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     const response = await timerCommand(action, seconds)
     if (response.error) showToast(response.error)
   }
+  const runOwnTimer = (action, seconds) => {
+    const response = ownTimer.command(action, seconds)
+    if (response.error) showToast(response.error)
+  }
+  const timerTitle = canRunTimer ? 'Timer: a countdown everyone on this board sees' : 'Timer: a countdown only you see'
+  const timerHint = canRunTimer ? 'Everyone on this board sees it' : 'Only you see it'
+  const toggleTimerPicker = () => { setTimerError(''); setRailPop((v) => (v === 'timer' ? null : 'timer')) }
   const isOwn = (element) => Boolean(element?.id) && (ownIdsRef.current.has(element.id) || (me?.id && element.authorId === me.id))
 
   // --- History ----------------------------------------------------------------
@@ -3930,6 +3940,11 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
             <button className="board-back-phone board-fit-phone" onClick={() => fitAll(2)} title="Show the whole board" aria-label="Show the whole board">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
             </button>
+            {/* No rail on a phone: the timer gets its own small button here. */}
+            <div className="rail-item">
+              <button className={`board-back-phone board-fit-phone ${railPop === 'timer' ? 'active' : ''}`} onClick={toggleTimerPicker} title={timerTitle} aria-label="Timer"><BoardIcon name="timer" /></button>
+              {railPop === 'timer' && <TimerPicker onStart={startTimer} onClose={() => setRailPop(null)} error={timerError} hint={timerHint} />}
+            </div>
           </div>
         ) : (
         <div className="board-chip">
@@ -4176,7 +4191,12 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
           <div className="board-following">{following.name} shared their view</div>
         )}
 
-        {!cropping && <TimerPill timer={timer} canRun={canRunTimer} onCommand={runTimer} phone={phone} />}
+        {!cropping && (
+          <div className={`board-timers ${phone ? 'phone' : ''}`}>
+            <TimerPill timer={timer} canRun={canRunTimer} onCommand={runTimer} phone={phone} />
+            {!canRunTimer && <TimerPill timer={ownTimer.timer} canRun onCommand={runOwnTimer} phone={phone} own />}
+          </div>
+        )}
 
         {/* Bottom right: hand, undo/redo, zoom, show all, full screen. */}
         {!phone && <div className="board-corner-right board-zoombar">
@@ -4247,12 +4267,10 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
               </button>
             )}
             <button className={`tool icon ${dictionaryOpen ? 'active' : ''}`} onClick={() => setDictionaryOpen((v) => !v)} title="Dictionary: any word or phrase, Russian ⇄ English" aria-label="Dictionary"><BoardIcon name="dictionary" /></button>
-            {canRunTimer && (
-              <div className="rail-item">
-                <button className={`tool icon ${railPop === 'timer' ? 'active' : ''}`} onClick={() => { setTimerError(''); setRailPop((v) => (v === 'timer' ? null : 'timer')) }} title="Timer: a countdown everyone on this board sees" aria-label="Timer"><BoardIcon name="timer" /></button>
-                {railPop === 'timer' && <TimerPicker onStart={startTimer} onClose={() => setRailPop(null)} error={timerError} />}
-              </div>
-            )}
+            <div className="rail-item">
+              <button className={`tool icon ${railPop === 'timer' ? 'active' : ''}`} onClick={toggleTimerPicker} title={timerTitle} aria-label="Timer"><BoardIcon name="timer" /></button>
+              {railPop === 'timer' && <TimerPicker onStart={startTimer} onClose={() => setRailPop(null)} error={timerError} hint={timerHint} />}
+            </div>
             <span className="rail-sep" />
             <div className="rail-item">
               <button className={`tool icon ${railPop === 'style' ? 'active' : ''}`} onClick={() => setRailPop((v) => (v === 'style' ? null : 'style'))} title="Colour and thickness" aria-label="Colour">
