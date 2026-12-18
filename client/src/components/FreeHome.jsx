@@ -13,6 +13,7 @@ export default function FreeHome() {
   const [starting, setStarting] = useState(false)
   const navigate = useNavigate()
   const access = user.access ?? {}
+  const trial = access.planSource === 'trial'
   // A Calls plan: one's own call, the link to send to the guests.
   const startCall = async () => {
     if (!access.calls) { openPlanOffer('calls'); return }
@@ -38,7 +39,10 @@ export default function FreeHome() {
     <>
       <div className="free-plan">
         <p>
-          {access.plan ? (
+          {trial ? (
+            <><strong>Пробная неделя: открыта вся платформа</strong>{' '}
+            <span className="muted">до {new Date(access.planUntil).toLocaleDateString('ru-RU')}</span></>
+          ) : access.plan ? (
             <><strong>{{ practice: 'Practice', calls: 'Calls', all: 'Everything' }[access.plan]} plan</strong>{' '}
             <span className="muted">до {new Date(access.planUntil).toLocaleDateString('ru-RU')}</span></>
           ) : (
@@ -49,7 +53,7 @@ export default function FreeHome() {
           )}
         </p>
         <div className="free-plan-actions">
-          <Link className="button" to="/plans">{access.plan ? 'My plan' : 'See plans'}</Link>
+          <Link className="button" to="/plans">{access.plan && !trial ? 'My plan' : 'See plans'}</Link>
           <button type="button" className="ghost" onClick={openTrialOffer}>{requested ? 'Trial lesson requested ✓' : 'Book a trial lesson'}</button>
         </div>
       </div>
@@ -61,6 +65,14 @@ export default function FreeHome() {
             <strong>{starting ? 'Starting…' : 'Start a call'}</strong>
             <span className="muted">{access.calls ? 'Свой звонок с доской и Writing — отправьте ссылку, гости заходят бесплатно.' : 'Подключите тариф Calls, чтобы пользоваться функцией видеосвязи.'}</span>
           </button>
+
+          {trial && (
+            <Link className="tile" to="/courses">
+              <span className="tile-kicker">Courses</span>
+              <strong>Take a course</strong>
+              <span className="muted">Курс General English B1–B2, аудирование и подготовка к экзаменам: на пробной неделе открыты все уроки.</span>
+            </Link>
+          )}
 
           <Link className="tile" to="/try-board">
             <span className="tile-kicker">Lessons</span>

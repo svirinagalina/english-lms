@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'crypto'
 import { z } from 'zod'
 import { prisma } from './db.js'
 import { hashPassword, isAdmin } from './auth.js'
+import { onTrialWeek } from './plans.js'
 import { stripeKey, supportContact } from './settings.js'
 import { guardedFetch, rateLimit } from './resilience.js'
 import { eurRate } from './routes/billing.js'
@@ -28,9 +29,10 @@ const cleanEmail = (email) => String(email ?? '').trim().toLowerCase()
 const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
 // Open to this person? Staff and students with a teacher (`free` = false)
-// have every course; a self-signed-up account needs a purchase.
+// have every course, and so does the free week; otherwise a self-signed-up
+// account needs a purchase.
 export async function canOpenCourse(user, courseId) {
-  if (user.role !== 'STUDENT' || !user.free) return true
+  if (user.role !== 'STUDENT' || !user.free || onTrialWeek(user)) return true
   const access = await prisma.courseAccess.findUnique({ where: { courseId_userId: { courseId, userId: user.id } }, select: { until: true } })
   return Boolean(access && access.until > new Date())
 }

@@ -78,7 +78,9 @@ export default function Plans() {
   }
 
   const plans = data?.plans ?? []
-  const current = access.plan
+  // The free week is not a bought plan: every plan can still be chosen.
+  const trial = access.planSource === 'trial'
+  const current = trial ? null : access.plan
   const until = access.planUntil && new Date(access.planUntil).toLocaleDateString()
 
   return (
@@ -91,6 +93,10 @@ export default function Plans() {
         <div className="free-plan">
           <p><strong>Your plan: {plans.find((p) => p.id === current)?.name ?? current}</strong> <span className="muted">· {access.planSource === 'promo' ? 'for good, by promo code' : `until ${until}${access.planSource === 'manual' ? ' (paid by card)' : ''}`}</span></p>
           {access.canManage && !native && <button type="button" className="ghost" onClick={manage} disabled={busy === 'manage'}>{busy === 'manage' ? 'Opening…' : 'Manage subscription'}</button>}
+        </div>
+      ) : trial ? (
+        <div className="free-plan">
+          <p><strong>Пробная неделя: открыта вся платформа</strong> <span className="muted">· до {new Date(access.planUntil).toLocaleDateString('ru-RU')}, потом останется бесплатный план</span></p>
         </div>
       ) : (
         <p className="muted">You're on the free plan. Pick what you need — you can cancel any time.</p>
@@ -121,7 +127,7 @@ export default function Plans() {
           <h2>Free</h2>
           <div className="plan-price">0 €</div>
           <ul>{ROWS.map((r) => <li key={r.label} className={r.free === '—' ? 'off' : ''}><span>{r.label}</span><strong>{r.free}</strong></li>)}</ul>
-          {!current && user.free && <div className="plan-current">Your plan now</div>}
+          {!current && !trial && user.free && <div className="plan-current">Your plan now</div>}
         </div>
         {plans.map((plan) => (
           <div key={plan.id} className={`plan-card${plan.id === 'all' ? ' featured' : ''}${plan.id === current ? ' current' : ''}`}>

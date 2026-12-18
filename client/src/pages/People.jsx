@@ -504,7 +504,7 @@ export default function People() {
                     <div className="muted">{person.email} · signed up {new Date(person.createdAt).toLocaleDateString()}</div>
                     <div className="muted">
                       {person.plan
-                        ? <span className="paid-badge active">{PLAN_NAMES[person.plan.id]} until {new Date(person.plan.until).toLocaleDateString()}{person.plan.source === 'manual' ? ' · by card' : ' · Stripe'}</span>
+                        ? <span className="paid-badge active">{PLAN_NAMES[person.plan.id]} until {new Date(person.plan.until).toLocaleDateString()}{{ manual: ' · by card', trial: ' · free week', promo: ' · promo code' }[person.plan.source] ?? ' · Stripe'}</span>
                         : person.courses?.length ? null : 'Free plan'}
                     </div>
                     {person.courses?.map((c) => <CourseBadge key={c.title} course={c} />)}

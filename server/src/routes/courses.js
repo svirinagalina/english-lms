@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { prisma } from '../db.js'
 import { requireAuth, requireRole } from '../auth.js'
 import { canOpenCourse, courseSalesRouter } from '../coursePurchases.js'
+import { onTrialWeek } from '../plans.js'
 import { assistantEnabled, judgeWriting } from '../assistant.js'
 
 // Courses: self-paced learning modules (IELTS, FCE, etc), organized by
@@ -100,7 +101,9 @@ coursesRouter.get('/:courseId/full', async (req, res) => {
     return res.json({ ...course, locked: true, lessons: course.lessons.map(({ blocks, exercises, ...l }) => ({ ...l, blocks: [], exercises: [] })) })
   }
   const access = req.user.free ? await prisma.courseAccess.findUnique({ where: { courseId_userId: { courseId: course.id, userId: req.user.id } }, select: { until: true } }) : null
-  res.json({ ...course, accessUntil: access?.until ?? null })
+  // Bought, or open for the free week: whichever lasts longer.
+  const ends = [access?.until, onTrialWeek(req.user) ? req.user.planUntil : null].filter(Boolean).sort((a, b) => b - a)
+  res.json({ ...course, accessUntil: ends[0] ?? null })
 })
 
 // GET /api/courses/:courseId/lessons/:position — one lesson by its position

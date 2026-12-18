@@ -22,6 +22,24 @@ export const FREE_AI_CHECKS_PER_DAY = 20
 
 export const planActive = (user) => Boolean(user?.plan && PLANS[user.plan] && user.planUntil && new Date(user.planUntil) > new Date())
 
+// The free week (Galina, 2026-12-18: «доступ на неделю ко всей платформе»,
+// from her landing trial.advent-academy.online → /signup?trial=week): plan
+// `all` with planSource 'trial', and the courses too (canOpenCourse). Given
+// only at sign-up; until the address is confirmed it waits with no end date,
+// so the seven days are not spent on an unread letter. Not a payment:
+// `paidPlan` is what "has paid" checks should ask.
+export const TRIAL_DAYS = 7
+export const trialEnd = () => new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000)
+export const onTrialWeek = (user) => planActive(user) && user.planSource === 'trial'
+export const paidPlan = (user) => planActive(user) && user.planSource !== 'trial'
+
+// The address is confirmed: the waiting week starts, once.
+export async function startTrialWeek(userId) {
+  const { count } = await prisma.user.updateMany({ where: { id: userId, free: true, planSource: 'trial', planUntil: null }, data: { planUntil: trialEnd() } })
+  if (count) syncTrainer(userId)
+  return count > 0
+}
+
 // What this person may use. `user` needs role, free, plan, planUntil.
 export function entitlements(user) {
   if (!user) return { practice: false, calls: false }

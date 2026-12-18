@@ -3,6 +3,7 @@ import { botOn, botOnSince, botSince, botToken, bookingUrl, sendTo, once, wasSen
 import { confirmBooking } from './booking.js'
 import { maySeeStudent, siteStudentIds } from './partnerScope.js'
 import { OFFER_PLANS, DISCOUNT_DAYS } from './offer.js'
+import { paidPlan } from './plans.js'
 import { countedCalls } from './routes/billing.js'
 import { generateRecurringInstances } from './routes/personal.js'
 
@@ -36,7 +37,7 @@ const rub = (n) => `${n.toLocaleString('ru-RU')} ₽`
 const MENTOR = OFFER_PLANS.find((p) => p.id === 'mentor')
 const SOLO = OFFER_PLANS.find((p) => p.id === 'solo')
 
-const PERSON = { id: true, name: true, role: true, schoolId: true, telegramChatId: true, viaLink: true, lessonsPaid: true, packageStartedAt: true, heldAdjust: true, telegramPaidSeen: true, inviteEmail: true, paymentReportedAt: true, trialAccessUntil: true, plan: true, planUntil: true, createdAt: true }
+const PERSON = { id: true, name: true, role: true, schoolId: true, telegramChatId: true, viaLink: true, lessonsPaid: true, packageStartedAt: true, heldAdjust: true, telegramPaidSeen: true, inviteEmail: true, paymentReportedAt: true, trialAccessUntil: true, plan: true, planUntil: true, planSource: true, createdAt: true }
 const person = (id) => (id ? prisma.user.findUnique({ where: { id }, select: PERSON }) : null)
 const owners = (schoolId) => prisma.user.findMany({ where: { schoolId, role: 'OWNER', telegramChatId: { not: null } }, select: PERSON })
 // Who hears of a student's payment (Galina, 2026-10-17): the owner of every
@@ -75,7 +76,7 @@ async function payUrl(student) {
   const token = student.viaLink ? await latestLessonToken(student.id) : null
   return token ? `${lessonUrl(token)}?to=${encodeURIComponent('/billing')}` : `${appUrl()}/billing`
 }
-const paid = (s) => s.lessonsPaid > 0 || (s.plan && s.planUntil && new Date(s.planUntil) > new Date())
+const paid = (s) => s.lessonsPaid > 0 || paidPlan(s)
 const kindWord = (lesson) => (lesson.kind === 'trial' ? 'пробный урок' : 'урок')
 const cap = (s) => s[0].toUpperCase() + s.slice(1)
 const test = (lesson) => (lesson.isTest ? '[ТЕСТ] ' : '')

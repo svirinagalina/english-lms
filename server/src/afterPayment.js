@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { prisma } from './db.js'
 import { sendTrialWelcomeEmail } from './mailer.js'
 import { supportContact } from './settings.js'
+import { paidPlan } from './plans.js'
 
 // A student who came by a trial booking and has paid (Galina, 2026-10-15):
 // the platform itself invites them by email — teachers don't — and sends a
@@ -16,7 +17,7 @@ import { supportContact } from './settings.js'
 const APP_URL = () => (process.env.APP_URL ?? 'https://lms.advent-academy.online').replace(/\/$/, '')
 const INVITE_DAYS = 14
 const realEmail = (email) => (email && !/\.invalid$/i.test(email) ? String(email).trim().toLowerCase() : null)
-const paid = (u) => u.lessonsPaid > 0 || Boolean(u.plan && u.planUntil && new Date(u.planUntil) > new Date())
+const paid = (u) => u.lessonsPaid > 0 || paidPlan(u)
 
 // A board called «Trial lesson…» belongs to the trial; once the student has
 // paid it is simply their board (Galina, 2026-10-23: Pavel thought he only

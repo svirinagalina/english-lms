@@ -201,7 +201,7 @@ async function studentExtras(user, admin = false) {
     },
     teachers: student.studentLinks.map((l) => l.teacher),
     contacts: { phone: user.phone, messenger: user.messenger, city: user.city, timezone: user.timezone },
-    plan: user.free ? { plan: user.plan, until: user.planUntil } : null
+    plan: user.free && user.planUntil ? { plan: user.plan, until: user.planUntil } : null
   }
 }
 

@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { prisma } from '../db.js'
-import { planView } from '../plans.js'
+import { planView, startTrialWeek, trialEnd } from '../plans.js'
 import { logSignup } from './diag.js'
 import { createHash, randomBytes } from 'crypto'
 import { hashPassword, verifyPassword, issueToken, clearToken, requireAuth, mustSignUp, trialOver, completeSignup } from '../auth.js'
@@ -20,7 +20,9 @@ const registerSchema = z.object({
 const signupSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email(),
-  password: z.string().min(8).max(200)
+  password: z.string().min(8).max(200),
+  // 'week' = from the landing: seven days of everything (plans.js).
+  trial: z.enum(['week']).optional().catch(undefined)
 })
 
 // `email` is an email, or the login of a student invited by Telegram.
@@ -119,7 +121,7 @@ authRouter.post('/signup', async (req, res) => {
   const recent = (signupsByIp.get(req.ip) ?? []).filter((at) => now - at < 60 * 60 * 1000)
   if (recent.length >= SIGNUPS_PER_HOUR) { logSignup(req, 'rate-limited', req.body?.email); return res.status(429).json({ error: 'Too many new accounts from here. Please try again later.' }) }
 
-  const { name, email, password } = parsed.data
+  const { name, email, password, trial } = parsed.data
   if (await prisma.user.findUnique({ where: { email } })) {
     logSignup(req, 'email-taken', email)
     return res.status(409).json({ error: 'С этой почтой уже есть аккаунт — войдите.' })
@@ -129,10 +131,10 @@ authRouter.post('/signup', async (req, res) => {
   // sign-in (no made-up addresses, and "Forgot password" always reaches them).
   const verify = mailEnabled()
   const user = await prisma.user.create({
-    data: { email, name, passwordHash: await hashPassword(password), role: 'STUDENT', free: true, schoolId: school.id, emailVerified: !verify }
+    data: { email, name, passwordHash: await hashPassword(password), role: 'STUDENT', free: true, schoolId: school.id, emailVerified: !verify, ...(trial ? { plan: 'all', planSource: 'trial' } : {}) }
   })
   signupsByIp.set(req.ip, [...recent, now])
-  logSignup(req, verify ? 'created-awaiting-email' : 'created', email)
+  logSignup(req, `${verify ? 'created-awaiting-email' : 'created'}${trial ? ':trial-week' : ''}`, email)
 
   if (verify) {
     try {
@@ -143,8 +145,11 @@ authRouter.post('/signup', async (req, res) => {
     return res.status(201).json({ verify: true, email: user.email })
   }
   issueToken(res, user)
-  res.status(201).json({ user: publicUser(user) })
+  res.status(201).json({ user: publicUser(await withTrialWeek(user)) })
 })
+
+// Confirmed for the first time: the free week, if it was waiting, starts now.
+const withTrialWeek = async (user) => (await startTrialWeek(user.id) ? prisma.user.findUnique({ where: { id: user.id } }) : user)
 
 const VERIFY_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
 async function sendVerification(req, user) {
@@ -162,7 +167,7 @@ authRouter.post('/verify/:token', async (req, res) => {
   logSignup(req, 'email-confirmed', user.email)
   await prisma.emailVerification.deleteMany({ where: { userId: user.id } })
   issueToken(res, user)
-  res.json({ user: publicUser(user) })
+  res.json({ user: publicUser(await withTrialWeek(user)) })
 })
 
 // Another letter, at most one a minute per address.
@@ -307,5 +312,5 @@ authRouter.post('/reset/:token', async (req, res) => {
     return updated
   })
   issueToken(res, user)
-  res.json({ user: publicUser(user) })
+  res.json({ user: publicUser(await withTrialWeek(user)) })
 })

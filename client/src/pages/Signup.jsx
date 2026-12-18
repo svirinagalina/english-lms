@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
 import { api } from '../api'
 import { Brand } from '../components/Brand'
 
 // A free account: anyone who downloads the app can start with the
-// dictionary, the first grammar units and the speaking trainer.
+// dictionary, the first grammar units and the speaking trainer. With
+// ?trial=week (the landing trial.advent-academy.online) everything is open
+// for seven days (server/src/plans.js), then the same free account stays.
 export default function Signup() {
   const { signup } = useAuth()
+  const [params] = useSearchParams()
+  const week = params.get('trial') === 'week'
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [error, setError] = useState('')
   const [sentTo, setSentTo] = useState('')
@@ -25,7 +29,7 @@ export default function Signup() {
     setError('')
     setBusy(true)
     try {
-      const result = await signup(form)
+      const result = await signup(week ? { ...form, trial: 'week' } : form)
       if (result?.verify) { setSentTo(result.email); setBusy(false) }
     } catch (err) {
       setError(err.message)
@@ -35,7 +39,7 @@ export default function Signup() {
 
   if (open === null) return <div className="centered">Loading…</div>
 
-  if (sentTo) return <CheckInbox email={sentTo} />
+  if (sentTo) return <CheckInbox email={sentTo} week={week} />
 
   if (!open) {
     return (
@@ -53,8 +57,12 @@ export default function Signup() {
     <div className="auth-page">
       <form className="card" onSubmit={handleSubmit}>
         <div className="login-brand"><Brand /></div>
-        <h1>Начните бесплатно</h1>
-        <p className="muted">Грамматика с умной проверкой, словарь, карточки и чат-бот для разговора — открываются сразу. Без карты.</p>
+        <h1>{week ? 'Неделя на платформе бесплатно' : 'Начните бесплатно'}</h1>
+        <p className="muted">
+          {week
+            ? 'На 7 дней откроется всё: курсы, вся грамматика с умной проверкой, аудирование, словарь и чат-бот для разговора. Карта не нужна, после недели ничего не спишется.'
+            : 'Грамматика с умной проверкой, словарь, карточки и чат-бот для разговора — открываются сразу. Без карты.'}
+        </p>
         {error && <div className="error">{error}</div>}
         <input placeholder="Ваше имя" value={form.name} onChange={update('name')} autoComplete="name" required minLength={2} />
         <input type="email" placeholder="Почта" value={form.email} onChange={update('email')} autoComplete="email" required />
@@ -67,7 +75,7 @@ export default function Signup() {
           minLength={8}
           required
         />
-        <button type="submit" disabled={busy}>{busy ? 'Создаём…' : 'Создать аккаунт бесплатно'}</button>
+        <button type="submit" disabled={busy}>{busy ? 'Создаём…' : week ? 'Открыть доступ на 7 дней' : 'Создать аккаунт бесплатно'}</button>
         <p className="muted">
           Регистрируясь, вы принимаете <a href="/privacy.html" target="_blank" rel="noopener noreferrer">политику конфиденциальности</a>.
         </p>
@@ -78,7 +86,7 @@ export default function Signup() {
 }
 
 // After sign-up (and from the sign-in page): the letter is on its way.
-export function CheckInbox({ email }) {
+export function CheckInbox({ email, week = false }) {
   const [state, setState] = useState('')
   const resend = async () => {
     setState('sending')
@@ -90,12 +98,13 @@ export function CheckInbox({ email }) {
         <div className="login-brand"><Brand /></div>
         <h1>Проверьте почту</h1>
         <p>Мы отправили письмо на <strong>{email}</strong>. Откройте его и нажмите <strong>«Подтвердить»</strong> — и вы внутри.</p>
+        {week && <p>Неделя доступа начнётся, когда вы подтвердите почту.</p>}
         <p className="muted">Письма нет? Загляните в «Спам» или «Промоакции». Ссылка действует 3 дня.</p>
         <button type="button" className="ghost" onClick={resend} disabled={state === 'sending'}>
           {state === 'sending' ? 'Отправляем…' : state === 'sent' ? 'Отправили ещё раз ✓' : 'Отправить письмо ещё раз'}
         </button>
         {state && !['sending', 'sent'].includes(state) && <div className="error">{state}</div>}
-        <p className="muted">Ошиблись адресом? <Link to="/signup" onClick={() => window.location.reload()}>Зарегистрироваться заново</Link></p>
+        <p className="muted">Ошиблись адресом? <Link to={week ? '/signup?trial=week' : '/signup'} onClick={() => window.location.reload()}>Зарегистрироваться заново</Link></p>
       </div>
     </div>
   )

@@ -9,6 +9,7 @@ import { ensureClassroom } from './routes/classrooms.js'
 import { toAdventLater } from './adventSync.js'
 import { botToken, botUsername, startLink, appUrl } from './telegram.js'
 import { sendLessonLinkEmail } from './mailer.js'
+import { paidPlan } from './plans.js'
 
 // Trial lessons booked on the platform (Galina, 2026-10-14: Maxim's site is
 // only the gate — its «Записаться» button opens /trial here). Teachers mark
@@ -358,9 +359,9 @@ bookingRouter.delete('/lessons/:id', requireAuth, requireRole('OWNER', 'PARTNER'
   // from the trial list, so they remain a student from Maxim's site (card,
   // partner's view, bot) and nothing about their access changes.
   if (lesson.studentUserId) {
-    const paid = await prisma.user.findUnique({ where: { id: lesson.studentUserId }, select: { lessonsPaid: true, plan: true, planUntil: true } })
+    const paid = await prisma.user.findUnique({ where: { id: lesson.studentUserId }, select: { lessonsPaid: true, plan: true, planUntil: true, planSource: true } })
     const bought = await prisma.offerPurchase.findFirst({ where: { userId: lesson.studentUserId }, select: { id: true } })
-    if (paid?.lessonsPaid > 0 || bought || (paid?.plan && paid.planUntil > new Date())) {
+    if (paid?.lessonsPaid > 0 || bought || paidPlan(paid)) {
       await prisma.adventLesson.update({ where: { id: lesson.id }, data: { hiddenAt: new Date() } })
       return res.json({ ok: true, hidden: true, accountRemoved: false })
     }

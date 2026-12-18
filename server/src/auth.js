@@ -42,7 +42,7 @@ export async function userFromCookie(req) {
   }
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },
-    select: { id: true, role: true, schoolId: true, free: true, plan: true, planUntil: true, viaLink: true, trialAccessUntil: true, lessonsPaid: true, sessionVersion: true }
+    select: { id: true, role: true, schoolId: true, free: true, plan: true, planUntil: true, planSource: true, viaLink: true, trialAccessUntil: true, lessonsPaid: true, sessionVersion: true }
   })
   return user && sameSession(payload, user) ? user : null
 }
