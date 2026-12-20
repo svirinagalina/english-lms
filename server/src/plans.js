@@ -7,7 +7,7 @@
 //   calls    — hosting one's own video calls (guests join free)
 //   all      — both
 import { prisma } from './db.js'
-import { advent, adventEnabled } from './advent.js'
+import { advent, adventEnabled, enrollStudent } from './advent.js'
 
 export const PLANS = {
   practice: { name: 'Practice', features: ['practice'], eur: { month: 490, year: 3900 }, rub: { month: 390, year: 3290 } },
@@ -40,10 +40,17 @@ export async function startTrialWeek(userId) {
   return count > 0
 }
 
-// What this person may use. `user` needs role, free, plan, planUntil.
+// Two rules (Galina, 2026-12-20): an individual student who takes any course
+// gets the whole platform with it, for six months (`courseUntil`, kept in step
+// with CourseAccess by coursePurchases.js); a student with a teacher has it
+// while they have that teacher (`free` = false, see closeWithoutTeacher).
+export const COURSE_DAYS = 183
+export const courseActive = (user) => Boolean(user?.courseUntil && new Date(user.courseUntil) > new Date())
+
+// What this person may use. `user` needs role, free, plan, planUntil, courseUntil.
 export function entitlements(user) {
   if (!user) return { practice: false, calls: false }
-  if (!user.free) return { practice: true, calls: true }
+  if (!user.free || courseActive(user)) return { practice: true, calls: true }
   const features = planActive(user) ? PLANS[user.plan].features : []
   return { practice: features.includes('practice'), calls: features.includes('calls') }
 }
@@ -53,6 +60,7 @@ export const planView = (user) => ({
   plan: planActive(user) ? user.plan : null,
   planUntil: planActive(user) ? user.planUntil : null,
   planSource: planActive(user) ? user.planSource ?? null : null,
+  courseUntil: courseActive(user) ? user.courseUntil : null,
   canManage: Boolean(user?.stripeSubscriptionId && planActive(user)),
   ...entitlements(user)
 })
@@ -73,16 +81,22 @@ export function useAiCheck(user) {
   aiUse.set(user.id, { day: today(), count: (entry?.day === today() ? entry.count : 0) + 1 })
 }
 
-// The speaking trainer (Maxim's) follows the plan: full access while
-// Practice is paid, back to its own trial when it ends.
+// The last day the platform's practice is open to a free account.
+const practiceUntil = (user) => new Date(Math.max(
+  courseActive(user) ? new Date(user.courseUntil).getTime() : 0,
+  planActive(user) && PLANS[user.plan].features.includes('practice') ? new Date(user.planUntil).getTime() : 0
+))
+
+// The speaking trainer (Maxim's) follows the plan and the course: full access
+// while either is open, back to its own trial when they end.
 export async function syncTrainer(userId) {
   if (!adventEnabled()) return
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true, free: true, plan: true, planUntil: true } })
-  if (!user?.free) return // students with a teacher are handled by enrollStudent
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, name: true, free: true, plan: true, planUntil: true, courseUntil: true } })
+  if (!user?.free || user.email.endsWith('.invalid')) return // students with a teacher are handled by enrollStudent
   try {
     if (entitlements(user).practice) {
       await advent('POST', '/session', { email: user.email, name: user.name })
-      await advent('POST', '/access', { email: user.email, name: user.name, full: new Date(user.planUntil).toISOString().slice(0, 10), pro: null, order_id: 'platform-plan' })
+      await advent('POST', '/access', { email: user.email, name: user.name, full: practiceUntil(user).toISOString().slice(0, 10), pro: null, order_id: 'platform-plan' })
     } else {
       await advent('POST', '/access', { email: user.email, full: null, pro: null })
     }
@@ -101,7 +115,28 @@ export async function setPlan(userId, { plan, planUntil, planSource, stripeCusto
   return user
 }
 
-// Once an hour: plans that ran out lose the trainer's full access.
+// A student's link to a teacher is what keeps the platform open to them.
+export async function openWithTeacher(studentId) {
+  const student = await prisma.user.findUnique({ where: { id: studentId }, select: { email: true, name: true, free: true } })
+  if (!student?.free) return
+  await prisma.user.update({ where: { id: studentId }, data: { free: false, leftTeacherAt: null } })
+  enrollStudent(student.email, student.name)
+}
+
+// The last teacher is gone: back to the free tier, the trainer's access too.
+// A course or a plan of their own stays open to its last day. Boards, lessons
+// and words are kept, and a new teacher opens everything again. Students
+// counted without an account (`offline`) never sign in, so nothing changes.
+export async function closeWithoutTeacher(studentId) {
+  const { count } = await prisma.user.updateMany({
+    where: { id: studentId, role: 'STUDENT', free: false, offline: false, studentLinks: { none: {} } },
+    data: { free: true, leftTeacherAt: new Date() }
+  })
+  if (count) syncTrainer(studentId)
+  return count > 0
+}
+
+// Once an hour: plans and courses that ran out lose the trainer's full access.
 export function startPlanSweep() {
   const sweep = async () => {
     const expired = await prisma.user.findMany({ where: { free: true, plan: { not: null }, planUntil: { lt: new Date() } }, select: { id: true } })
@@ -109,13 +144,26 @@ export function startPlanSweep() {
       await prisma.user.update({ where: { id }, data: { plan: null, planSource: null } })
       await syncTrainer(id)
     }
+    const courseOver = await prisma.user.findMany({ where: { courseUntil: { lt: new Date() } }, select: { id: true } })
+    for (const { id } of courseOver) {
+      await prisma.user.update({ where: { id }, data: { courseUntil: null } })
+      await syncTrainer(id)
+    }
   }
-  // Sign-ups never confirmed within a week are removed.
-  const cleanUnconfirmed = () => prisma.user.deleteMany({ where: { free: true, emailVerified: false, createdAt: { lt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } } })
+  const cleanUnconfirmed = () => removeUnconfirmed()
   setInterval(() => cleanUnconfirmed().catch(() => {}), 6 * 60 * 60 * 1000)
   setTimeout(() => sweep().catch(() => {}), 60 * 1000)
   setInterval(() => sweep().catch(() => {}), 60 * 60 * 1000)
 }
+
+// Sign-ups never confirmed within a week are removed — but not a buyer who has
+// not opened the letter yet (grantCourse makes such accounts), nor a student.
+export const removeUnconfirmed = (now = new Date()) => prisma.user.deleteMany({
+  where: {
+    free: true, emailVerified: false, leftTeacherAt: null, createdAt: { lt: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) },
+    studentLinks: { none: {} }, courseAccess: { none: {} }
+  }
+})
 
 // The promo code: whoever signed up by themselves and enters it gets
 // Everything for good (planSource 'promo'). Case and spaces don't matter.

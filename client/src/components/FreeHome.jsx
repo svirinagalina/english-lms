@@ -14,6 +14,8 @@ export default function FreeHome() {
   const navigate = useNavigate()
   const access = user.access ?? {}
   const trial = access.planSource === 'trial'
+  // With a course the whole platform is open until the course ends.
+  const course = !access.plan && access.courseUntil
   // A Calls plan: one's own call, the link to send to the guests.
   const startCall = async () => {
     if (!access.calls) { openPlanOffer('calls'); return }
@@ -42,6 +44,9 @@ export default function FreeHome() {
           {trial ? (
             <><strong>Пробная неделя: открыта вся платформа</strong>{' '}
             <span className="muted">до {new Date(access.planUntil).toLocaleDateString('ru-RU')}</span></>
+          ) : course ? (
+            <><strong>Вместе с курсом открыта вся платформа</strong>{' '}
+            <span className="muted">до {new Date(access.courseUntil).toLocaleDateString('ru-RU')}</span></>
           ) : access.plan ? (
             <><strong>{{ practice: 'Practice', calls: 'Calls', all: 'Everything' }[access.plan]} plan</strong>{' '}
             <span className="muted">до {new Date(access.planUntil).toLocaleDateString('ru-RU')}</span></>
@@ -65,6 +70,14 @@ export default function FreeHome() {
             <strong>{starting ? 'Starting…' : 'Start a call'}</strong>
             <span className="muted">{access.calls ? 'Свой звонок с доской и Writing — отправьте ссылку, гости заходят бесплатно.' : 'Подключите тариф Calls, чтобы пользоваться функцией видеосвязи.'}</span>
           </button>
+
+          {access.courseUntil && !trial && (
+            <Link className="tile" to="/courses">
+              <span className="tile-kicker">Courses</span>
+              <strong>Your course</strong>
+              <span className="muted">Уроки, упражнения и проверка: продолжайте с того места, где остановились.</span>
+            </Link>
+          )}
 
           {trial && (
             <Link className="tile" to="/courses">

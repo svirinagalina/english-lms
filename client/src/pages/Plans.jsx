@@ -98,6 +98,10 @@ export default function Plans() {
         <div className="free-plan">
           <p><strong>Пробная неделя: открыта вся платформа</strong> <span className="muted">· до {new Date(access.planUntil).toLocaleDateString('ru-RU')}, потом останется бесплатный план</span></p>
         </div>
+      ) : access.courseUntil ? (
+        <div className="free-plan">
+          <p><strong>Вместе с курсом открыта вся платформа</strong> <span className="muted">· до {new Date(access.courseUntil).toLocaleDateString('ru-RU')}, отдельный план не нужен</span></p>
+        </div>
       ) : (
         <p className="muted">You're on the free plan. Pick what you need — you can cancel any time.</p>
       )}
@@ -127,7 +131,7 @@ export default function Plans() {
           <h2>Free</h2>
           <div className="plan-price">0 €</div>
           <ul>{ROWS.map((r) => <li key={r.label} className={r.free === '—' ? 'off' : ''}><span>{r.label}</span><strong>{r.free}</strong></li>)}</ul>
-          {!current && !trial && user.free && <div className="plan-current">Your plan now</div>}
+          {!current && !trial && !access.courseUntil && user.free && <div className="plan-current">Your plan now</div>}
         </div>
         {plans.map((plan) => (
           <div key={plan.id} className={`plan-card${plan.id === 'all' ? ' featured' : ''}${plan.id === current ? ' current' : ''}`}>

@@ -144,6 +144,12 @@ model User {
   plan                 String?
   planUntil            DateTime?
   planSource           String?
+  // Studies on their own with a course (coursePurchases.js): the whole
+  // platform is open until this day, the latest end among their courses.
+  courseUntil          DateTime?
+  // Had a teacher and no longer does: the platform closed then (plans.js →
+  // closeWithoutTeacher). Such an account is never cleaned up by itself.
+  leftTeacherAt        DateTime?
   stripeCustomerId     String?
   stripeSubscriptionId String?
 

@@ -206,7 +206,7 @@ export default function StudentSettings({ studentId, onChanged, focus = false })
         {student.teachers.map((t) => (
           <span key={t.id} className="activity-tag">{t.name}
             {isOwner && <button type="button" className="ghost ss-x" disabled={busy} title="Remove this teacher"
-              onClick={() => window.confirm(`Remove ${t.name} as this student's teacher? Their lessons and boards stay.`) && run(() => api.unlinkStudent(t.id, studentId), 'Teacher removed ✓')}>✕</button>}
+              onClick={() => window.confirm(`Remove ${t.name} as this student's teacher? Their lessons and boards stay.${student.teachers.length === 1 ? '\n\nThis is the only teacher: the platform closes for the student until they have a teacher again (a course or plan of their own stays open).' : ''}`) && run(() => api.unlinkStudent(t.id, studentId), 'Teacher removed ✓')}>✕</button>}
           </span>
         ))}
         {isOwner && others.length > 0 && (

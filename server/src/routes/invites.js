@@ -100,7 +100,7 @@ invitesRouter.post('/token/:token/accept', async (req, res) => {
   // The trial-link account takes the email and the password.
   if (invite.userId) {
     const user = await prisma.$transaction(async (tx) => {
-      const updated = await tx.user.update({ where: { id: invite.userId }, data: { email: invite.email, passwordHash, viaLink: false, offline: false } })
+      const updated = await tx.user.update({ where: { id: invite.userId }, data: { email: invite.email, passwordHash, viaLink: false, offline: false, free: false, leftTeacherAt: null } })
       await tx.teacherStudent.upsert({ where: { teacherId_studentId: { teacherId: invite.invitedById, studentId: updated.id } }, create: { teacherId: invite.invitedById, studentId: updated.id }, update: {} })
       await tx.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } })
       return updated

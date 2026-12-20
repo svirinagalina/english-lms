@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'crypto'
 import { z } from 'zod'
 import { prisma } from './db.js'
 import { hashPassword, isAdmin } from './auth.js'
-import { onTrialWeek } from './plans.js'
+import { onTrialWeek, syncTrainer, COURSE_DAYS } from './plans.js'
 import { stripeKey, supportContact } from './settings.js'
 import { guardedFetch, rateLimit } from './resilience.js'
 import { eurRate } from './routes/billing.js'
@@ -23,7 +23,7 @@ import { sendTo, esc, tg, startLink, onCourseStart } from './telegram.js'
 
 const APP_URL = () => (process.env.APP_URL ?? process.env.CLIENT_ORIGIN ?? 'https://lms.advent-academy.online').replace(/\/$/, '')
 const PASSWORD_LINK_DAYS = 14
-const DEFAULT_ACCESS_DAYS = 122 // four months
+const DEFAULT_ACCESS_DAYS = COURSE_DAYS // six months, whichever course
 const hashToken = (token) => createHash('sha256').update(token).digest('hex')
 const cleanEmail = (email) => String(email ?? '').trim().toLowerCase()
 const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
@@ -35,6 +35,14 @@ export async function canOpenCourse(user, courseId) {
   if (user.role !== 'STUDENT' || !user.free || onTrialWeek(user)) return true
   const access = await prisma.courseAccess.findUnique({ where: { courseId_userId: { courseId, userId: user.id } }, select: { until: true } })
   return Boolean(access && access.until > new Date())
+}
+
+// The whole platform is open with a course, until the last of their courses
+// ends (plans.js → entitlements). Called whenever a course opens or closes.
+export async function refreshCourseUntil(userId) {
+  const last = await prisma.courseAccess.findFirst({ where: { userId, until: { gt: new Date() } }, orderBy: { until: 'desc' }, select: { until: true } })
+  await prisma.user.updateMany({ where: { id: userId }, data: { courseUntil: last?.until ?? null } })
+  syncTrainer(userId)
 }
 
 // A fresh "choose a password" link for an account that never set one
@@ -141,6 +149,7 @@ export async function grantCourse({ course, email, name, source }) {
     create: { courseId: course.id, userId: user.id, until, source },
     update: { until, source }
   })
+  await refreshCourseUntil(user.id)
   const mail = await sendCourseOpenedEmail({ to: email, name: user.name, courseTitle: course.title, until, passwordLink, courseLink: `${APP_URL()}/courses/${course.id}`, support: supportContact() })
   if (!mail.sent) console.warn('[course] access letter not sent:', mail.reason)
   return { user, until, mailed: mail.sent, passwordLink }
@@ -339,5 +348,6 @@ courseSalesRouter.delete('/access/:userId', async (req, res) => {
   const course = await ownCourse(req, res)
   if (!course) return
   await prisma.courseAccess.deleteMany({ where: { courseId: course.id, userId: req.params.userId } })
+  await refreshCourseUntil(req.params.userId)
   res.json({ ok: true })
 })

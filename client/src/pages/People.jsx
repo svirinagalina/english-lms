@@ -501,7 +501,7 @@ export default function People() {
                 <div className="row-main">
                   <div>
                     <PersonLink id={person.id} name={person.name} />
-                    <div className="muted">{person.email} · signed up {new Date(person.createdAt).toLocaleDateString()}</div>
+                    <div className="muted">{person.email} · signed up {new Date(person.createdAt).toLocaleDateString()}{person.leftTeacherAt ? ` · studied with a teacher until ${new Date(person.leftTeacherAt).toLocaleDateString()}` : ''}</div>
                     <div className="muted">
                       {person.plan
                         ? <span className="paid-badge active">{PLAN_NAMES[person.plan.id]} until {new Date(person.plan.until).toLocaleDateString()}{{ manual: ' · by card', trial: ' · free week', promo: ' · promo code' }[person.plan.source] ?? ' · Stripe'}</span>
@@ -758,7 +758,8 @@ export default function People() {
           hint={requests ? `${requests} asked for a trial lesson` : 'signed up in the app'}>
           <p className="muted" style={{ marginBottom: 10 }}>
             They signed up by themselves and use the free plan (the first grammar units, part of the vocabulary, the dictionary, the trainer's trial).
-            Linking one to a teacher makes them a student: everything opens, the trainer included.
+            Linking one to a teacher makes them a student: everything opens, the trainer included, for as long as they have a teacher.
+            With a course of their own the whole platform is open until the course ends.
           </p>
           <div className="list">
             {freeUsers.map(freeRow)}

@@ -33,7 +33,7 @@ export function TeacherEditor({ person, teachers, onChanged }) {
   }
   const remove = (teacherId) => {
     const rest = person.teachers.filter((t) => t.id !== teacherId)
-    if (!window.confirm(`Remove ${nameOf(teacherId)} from ${person.name}?\n\nNothing is deleted: past lessons stay in the old cabinet.${rest.length ? ` The board and Writing go to ${rest.at(-1).name} if that cabinet has no board yet.` : ' The student keeps their board.'}`)) return
+    if (!window.confirm(`Remove ${nameOf(teacherId)} from ${person.name}?\n\nNothing is deleted: past lessons stay in the old cabinet.${rest.length ? ` The board and Writing go to ${rest.at(-1).name} if that cabinet has no board yet.` : ' The student keeps their board, but the platform closes for them until they have a teacher again (a course or plan of their own stays open).'}`)) return
     run(() => api.unlinkStudent(teacherId, person.id), rest.at(-1)?.name)
   }
   const add = (teacherId) => run(() => api.linkStudent(teacherId, person.id))

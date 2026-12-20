@@ -7,6 +7,8 @@ import { unenrollStudent } from './advent.js'
 // после его окончания. Только на сайте»). Last access = the latest of
 // sign-up, the end of a plan and the end of a bought course. A student with
 // a teacher is never free, and one with a teacher link is skipped anyway.
+// A former student (`leftTeacherAt`) is kept: their lessons, boards and
+// payments are the school's history.
 const DAY = 24 * 60 * 60 * 1000
 export const FREE_KEEP_DAYS = 30
 const realEmail = (email) => (email && !/\.invalid$/i.test(email) ? email : null)
@@ -14,7 +16,7 @@ const realEmail = (email) => (email && !/\.invalid$/i.test(email) ? email : null
 export async function removeOldFreeUsers(now = new Date()) {
   const cutoff = new Date(now.getTime() - FREE_KEEP_DAYS * DAY)
   const candidates = await prisma.user.findMany({
-    where: { role: 'STUDENT', free: true, createdAt: { lt: cutoff }, studentLinks: { none: {} } },
+    where: { role: 'STUDENT', free: true, leftTeacherAt: null, createdAt: { lt: cutoff }, studentLinks: { none: {} } },
     select: { id: true, name: true, email: true, createdAt: true, planUntil: true }
   })
   const removed = []

@@ -3,10 +3,11 @@ import { randomBytes } from 'crypto'
 import { prisma } from '../db.js'
 import { limitedToSite, peopleScope, siteStudentIds, maySeeStudent } from '../partnerScope.js'
 import { requireAuth, requireRole, isAdmin, hashPassword } from '../auth.js'
-import { enrollStudent, moveStudent, unenrollStudent } from '../advent.js'
+import { moveStudent, unenrollStudent } from '../advent.js'
 import { loadBoard } from '../boardStore.js'
 import { ensureClassroom, carryStudentOver } from './classrooms.js'
 import { coursesOf } from '../coursePurchases.js'
+import { openWithTeacher, closeWithoutTeacher } from '../plans.js'
 import { pendingTrialReports } from './trials.js'
 
 export const usersRouter = Router()
@@ -33,6 +34,8 @@ const personView = (user) => ({
   offline: user.offline,
   trialRequestedAt: user.trialRequestedAt,
   trialRequestNote: user.trialRequestNote,
+  // Studied with a teacher until then; now on the free plan.
+  leftTeacherAt: user.leftTeacherAt,
   plan: user.plan && user.planUntil && new Date(user.planUntil) > new Date() ? { id: user.plan, until: user.planUntil, source: user.planSource } : null,
   contact: [user.messenger, user.phone].filter(Boolean).join(' · ') || null,
   teachers: user.studentLinks?.map((link) => ({ id: link.teacher.id, name: link.teacher.name })),
@@ -47,7 +50,7 @@ const personView = (user) => ({
 const SELECT = {
   id: true, name: true, email: true, username: true, role: true, createdAt: true,
   priceAmount: true, priceCurrency: true, paymentLink: true, paidUntil: true,
-  free: true, viaLink: true, offline: true, trialRequestedAt: true, trialRequestNote: true, messenger: true, phone: true,
+  free: true, viaLink: true, offline: true, trialRequestedAt: true, trialRequestNote: true, leftTeacherAt: true, messenger: true, phone: true,
   studentLinks: { include: { teacher: { select: { id: true, name: true } } } },
   teacherLinks: { include: { student: { select: { id: true, name: true } } } },
   studentClassrooms: { select: { id: true, teacherId: true, _count: { select: { sessions: true, boards: true, sharedBoards: true } } } }
@@ -256,10 +259,7 @@ usersRouter.post('/links', requireRole('OWNER'), async (req, res) => {
   })
   // A free app user with a teacher is a student: everything opens, and the
   // trainer gets full access like every other student's.
-  if (student.free) {
-    await prisma.user.update({ where: { id: student.id }, data: { free: false } })
-    enrollStudent(student.email, student.name)
-  }
+  await openWithTeacher(student.id)
 
   res.status(201).json({ ok: true })
 })
@@ -268,13 +268,15 @@ usersRouter.post('/links', requireRole('OWNER'), async (req, res) => {
 // keeps its lessons as history, and the student's board and Writing move to
 // the cabinet of the teacher they still have (the newest one), if that
 // cabinet has no board yet. With no teacher left, the board stays where it
-// is and the student still sees it.
+// is and the student still sees it, but the platform closes for them
+// (closeWithoutTeacher) until they have a teacher again.
 async function removeTeacher(teacherId, studentId, schoolId) {
   const link = await prisma.teacherStudent.findUnique({ where: { teacherId_studentId: { teacherId, studentId } } })
   if (!link) return { boards: [], writing: false }
   await prisma.teacherStudent.delete({ where: { id: link.id } })
   const fromRoom = await prisma.classroom.findUnique({ where: { teacherId_studentId: { teacherId, studentId } } })
   const next = await prisma.teacherStudent.findFirst({ where: { studentId }, orderBy: { createdAt: 'desc' } })
+  if (!next) await closeWithoutTeacher(studentId)
   if (!fromRoom || !next) return { boards: [], writing: false }
   return carryStudentOver(fromRoom, await ensureClassroom(next.teacherId, studentId, schoolId))
 }
@@ -383,7 +385,10 @@ usersRouter.delete('/:id', requireRole('OWNER'), async (req, res) => {
     return res.status(403).json({ error: 'Only the administrator can remove an administrator or partner' })
   }
 
+  const taught = await prisma.teacherStudent.findMany({ where: { teacherId: target.id }, select: { studentId: true } })
   await prisma.user.delete({ where: { id: target.id } })
+  // A teacher who left: students with no other teacher are not students now.
+  for (const { studentId } of taught) await closeWithoutTeacher(studentId)
   // A student goes completely (Payments → Delete student): their payment
   // history lines too, which hold only an id, not a link that would cascade.
   if (target.role === 'STUDENT') await prisma.paymentRecord.deleteMany({ where: { studentId: target.id } })
