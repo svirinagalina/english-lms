@@ -7,6 +7,12 @@ import { loadAiSettings, aiConfig } from '../src/settings.js'
 
 const SCENES = [
   {
+    // 2026-12-21: drawn with Figma AI (gpt-image-2.5-flare, 1536x1024) — the
+    // OpenAI key had no credits — and saved as a progressive JPEG, quality 72.
+    file: 'christmas.jpg',
+    prompt: 'Photorealistic interior photo, eye level from a seated person, landscape 3:2: a luxurious classic American living room on Christmas Eve at blue hour. On the left, a white-painted stone fireplace with a crackling fire, a thick fresh garland with warm fairy lights and gold and red ornaments along the mantel, red velvet stockings hanging below, brass candlesticks. On the right, a tall, lush, magnificently decorated Christmas tree full of warm white lights, gold, champagne and deep red glass ornaments, velvet ribbons and a golden star, wrapped gifts with satin bows underneath. In the background between them, a large white-framed multi-pane window with soft snow falling outside, snow-covered pine trees and a snowy yard in deep blue dusk light, not bright. The centre of the frame is a calm, softly lit area of the wall and window with no bright lamp or object, so a person can sit in front of it. Warm cozy lighting, cream walls with white wainscoting, a plush armchair with a tartan throw, a wreath, a sheepskin rug on wooden floor. Everything sharp and in focus, rich but elegant colours, no people, no text, no logos.'
+  },
+  {
     file: 'forest-house.jpg',
     prompt: 'Interior of a modern minimalist house in a pine forest, seen from inside: a large floor-to-ceiling window wall showing tall green pines and soft morning light, warm oak wood, light concrete, a few plants, calm and airy. Photorealistic, wide shot, no people, no text. The centre of the image is uncluttered so a person can sit in front of it on a video call.'
   },
