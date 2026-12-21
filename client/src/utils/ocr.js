@@ -4,6 +4,7 @@
 // Tesseract.js, self-hosted under public/tesseract (no CDN, no per-lookup
 // cost) — see scripts/copy-tesseract.js.
 import { createWorker } from 'tesseract.js'
+import { lightTextImage } from './lightText'
 
 let workerPromise = null
 function getWorker() {
@@ -27,14 +28,59 @@ const MIN_CONFIDENCE = 45
 const resolved = new Map()
 const inFlight = new Map()
 
+const wordsOf = (data, scale = 1) => (data.words ?? [])
+  .filter((w) => w.text?.trim() && w.confidence >= MIN_CONFIDENCE)
+  .map((w) => ({ text: w.text, x0: w.bbox.x0 / scale, y0: w.bbox.y0 / scale, x1: w.bbox.x1 / scale, y1: w.bbox.y1 / scale }))
+
+const overlaps = (a, b) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0) && Math.min(a.y1, b.y1) > Math.max(a.y0, b.y0)
+
+// The second pass works on a copy of the image; past this many pixels the
+// copy is scaled down (boxes scaled back up), so a huge photo can't stall it.
+const MAX_LIGHT_PIXELS = 8_000_000
+
+// The image as a canvas where only light lettering is dark (lightText.js),
+// Throws when the picture can't be read back (a cross-origin one taints the
+// canvas); the first pass's words then stand alone.
+async function lightTextCanvas(src) {
+  const image = new Image()
+  image.src = src
+  await image.decode()
+  const scale = Math.min(1, Math.sqrt(MAX_LIGHT_PIXELS / (image.naturalWidth * image.naturalHeight)))
+  const width = Math.max(1, Math.round(image.naturalWidth * scale))
+  const height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  ctx.drawImage(image, 0, 0, width, height)
+  const pixels = ctx.getImageData(0, 0, width, height)
+  pixels.data.set(lightTextImage(pixels.data, width, height))
+  ctx.putImageData(pixels, 0, 0)
+  return { canvas, scale }
+}
+
+// Two passes. The image as it is reads dark text; then a copy where light
+// text is made dark reads white words on coloured cards, banners and
+// buttons, which the first pass loses (see lightText.js). A word from the
+// second pass is added only where the first found nothing, so the first
+// pass's reading of ordinary text is never replaced. The first pass's
+// words are usable as soon as it's done.
 function recognize(src) {
   if (!inFlight.has(src)) {
     inFlight.set(src, getWorker()
-      .then((worker) => worker.recognize(src))
-      .then(({ data }) => (data.words ?? [])
-        .filter((w) => w.text?.trim() && w.confidence >= MIN_CONFIDENCE)
-        .map((w) => ({ text: w.text, x0: w.bbox.x0, y0: w.bbox.y0, x1: w.bbox.x1, y1: w.bbox.y1 })))
-      .then((words) => { resolved.set(src, words); return words })
+      .then(async (worker) => {
+        const words = wordsOf((await worker.recognize(src)).data)
+        resolved.set(src, words)
+        try {
+          const { canvas, scale } = await lightTextCanvas(src)
+          const light = wordsOf((await worker.recognize(canvas)).data, scale)
+          const all = [...words, ...light.filter((w) => !words.some((d) => overlaps(d, w)))]
+          resolved.set(src, all)
+          return all
+        } catch {
+          return words
+        }
+      })
       .catch((err) => { inFlight.delete(src); throw err }))
   }
   return inFlight.get(src)
@@ -52,5 +98,5 @@ export function ocrWords(src) {
 // already has). Used to re-run a hover check for a pointer that hasn't
 // moved since OCR started, since nothing else would trigger that recheck.
 export function whenOcrReady(src) {
-  return resolved.has(src) ? Promise.resolve(resolved.get(src)) : recognize(src)
+  return recognize(src)
 }
