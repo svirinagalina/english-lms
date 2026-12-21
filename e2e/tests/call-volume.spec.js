@@ -40,7 +40,10 @@ const tileSound = (page) => page.evaluate(async () => {
   }
 })
 
-test('the teacher turns a student up to 200% and back to 100%', async ({ browser }) => {
+// Both ways the sound is played: a computer that cleans what it hears (the
+// cleaned copy is what gets louder) and a slow one or a phone that plays the
+// peer's own track (isLowPower, ≤4 cores) — CI's runner is the second kind.
+for (const [kind, cores] of [['a fast computer', 8], ['a slow computer', 2]]) test(`on ${kind}, the teacher turns a student to 50%, 200% and back to 100%`, async ({ browser }) => {
   test.setTimeout(90_000)
   const media = { permissions: ['camera', 'microphone'] }
   const teacherContext = await browser.newContext(media)
@@ -49,6 +52,7 @@ test('the teacher turns a student up to 200% and back to 100%', async ({ browser
   try {
     const teacher = await teacherContext.newPage()
     const student = await studentContext.newPage()
+    for (const p of [teacher, student]) await p.addInitScript((n) => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => n }), cores)
     for (const p of [teacher, student]) p.on('pageerror', (e) => errors.push(e.message))
 
     await signIn(teacher, 'teacher')
@@ -75,17 +79,32 @@ test('the teacher turns a student up to 200% and back to 100%', async ({ browser
     expect(before.loudPlaying, 'no louder copy at 100%').toBe(false)
     expect(before.plain, 'the fake microphone is audible').toBeGreaterThan(0.001)
 
+    // 50% first: the gain itself, with nothing for the limiter to do.
+    await volume.click()
+    await teacher.getByRole('slider', { name: /^Volume for student/ }).fill('50')
+    await teacher.getByRole('button', { name: 'Done' }).click()
+    await expect(teacher.getByRole('button', { name: /^Volume for student: 50%/ })).toBeVisible()
+    await expect.poll(async () => (await tileSound(teacher)).loudPlaying, { message: 'the adjusted copy never started', timeout: 15_000 }).toBe(true)
+    const half = await tileSound(teacher)
+    // Exactly one copy is heard: the adjusted one.
+    expect(half.videoMuted, 'the <video> is muted while the adjusted copy plays').toBe(true)
+    expect(half.cleanedMuted || !half.cleanedPlaying, 'the cleaned copy is muted while the adjusted copy plays').toBe(true)
+    const halfRatio = half.louder / half.plain
+    expect(halfRatio > 0.35 && halfRatio < 0.65, `50%: ${half.louder.toFixed(4)} vs plain ${half.plain.toFixed(4)}`).toBe(true)
+
+    // 200%: twice as loud while that stays under the limiter. Chrome's fake
+    // microphone is a beep near full scale when nothing cleans it first (the
+    // slow computer); the limiter then holds it at the ceiling instead of
+    // clipping, so there it only must not get quieter.
     await volume.click()
     await teacher.getByRole('slider', { name: /^Volume for student/ }).fill('200')
     await teacher.getByRole('button', { name: 'Done' }).click()
     await expect(teacher.getByRole('button', { name: /^Volume for student: 200%/ })).toBeVisible()
-
     await expect.poll(async () => (await tileSound(teacher)).loudPlaying, { message: 'the louder copy never started', timeout: 15_000 }).toBe(true)
     const loud = await tileSound(teacher)
-    // Exactly one copy is heard: the louder one.
-    expect(loud.videoMuted, 'the <video> is muted while the louder copy plays').toBe(true)
-    expect(loud.cleanedMuted || !loud.cleanedPlaying, 'the cleaned copy is muted while the louder copy plays').toBe(true)
-    expect(loud.louder / loud.plain, `louder ${loud.louder.toFixed(4)} vs plain ${loud.plain.toFixed(4)}`).toBeGreaterThan(1.5)
+    expect(loud.videoMuted && (loud.cleanedMuted || !loud.cleanedPlaying), 'only the louder copy is heard').toBe(true)
+    const wanted = loud.plain < 0.15 ? 1.5 : 0.9
+    expect(loud.louder / loud.plain, `200%: ${loud.louder.toFixed(4)} vs plain ${loud.plain.toFixed(4)}`).toBeGreaterThan(wanted)
 
     // Remembered for this person on this computer.
     const saved = await teacher.evaluate(() => JSON.parse(localStorage.getItem('call.volume') || '{}'))
