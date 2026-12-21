@@ -691,6 +691,54 @@ select.pill { padding: 0 16px; color: var(--text); border: none; }
   color: #fff;
 }
 
+/* Each person's volume on this screen (VideoGrid): a speaker in the tile's
+   top-left corner opens a slider over the tile, 0–300%. */
+.tile-volume-wrap { display: contents; }
+.tile-volume {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 7px;
+  gap: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.tile-volume:hover, .tile-volume.changed { opacity: 1; }
+.tile-volume.changed { background: rgba(0, 0, 0, 0.75); }
+.tile-volume-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 12px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+}
+.tile-volume-panel input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.tile-volume-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tile-volume-row button { background: none; color: #fff; padding: 2px 4px; font-size: 12px; font-weight: 600; }
+.tile-volume-row button:last-child { font-weight: 400; opacity: 0.85; }
+.tile-volume-panel small { font-size: 10px; opacity: 0.8; }
+@media (max-width: 720px) {
+  .tile-volume { top: 4px; left: 4px; height: 22px; min-width: 22px; padding: 0 4px; font-size: 10px; }
+  .tile-volume svg { width: 12px; height: 12px; }
+  .tile-volume-panel { padding: 2px 6px; gap: 0; }
+  .tile-volume-row button { font-size: 11px; padding: 0 2px; }
+}
+
 /* Board inside a call: the board is the whole window, everything else
    floats over it — videos down the right edge, call controls top centre, Cam/Mic under the
    videos (placed by script in Call.jsx). */

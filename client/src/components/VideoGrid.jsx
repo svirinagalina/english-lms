@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { denoiseTrack } from '../utils/noiseSuppressor'
 import { api } from '../api'
 import { isLowPower } from '../utils/device'
+import { amplify, savedVolume, saveVolume, wakePlayback, MAX_VOLUME } from '../utils/playbackGain'
 
 // A phone doesn't clean what it hears: the sender's side already did (or
 // its own denoiser runs on the phone's microphone), and a second neural
@@ -23,12 +24,44 @@ function MutedIcon() {
   )
 }
 
-function PeerVideo({ stream, name, muted, denoised, onBlocked, unlockTick, getPeerConnection }) {
+// A loudspeaker: crossed out at 0, an extra wave above 100%.
+function SpeakerIcon({ volume }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M11 5L6 9H2v6h4l5 4V5z" />
+      {volume === 0 ? <path d="M23 9l-6 6M17 9l6 6" /> : <path d="M15.5 8.5a5 5 0 0 1 0 7" />}
+      {volume > 1 && <path d="M19 5a10 10 0 0 1 0 14" />}
+    </svg>
+  )
+}
+
+function PeerVideo({ stream, name, userId, muted, denoised, onBlocked, unlockTick, getPeerConnection }) {
   const ref = useRef(null)
   const audioRef = useRef(null)
   // The other side's sound is cleaned here as well, before it is played:
   // whatever their microphone path did, the room noise stops at this end.
   const cleanedRef = useRef(null)
+  const [cleanedTrack, setCleanedTrack] = useState(null)
+
+  // This person's volume on this screen (utils/playbackGain.js), 0–300%.
+  // At 100% nothing changes; otherwise their sound (the cleaned copy when
+  // there is one) goes through a gain and the louder copy plays in
+  // `loudRef`, with the other two elements muted.
+  const loudRef = useRef(null)
+  const chainRef = useRef(null)
+  const liveRef = useRef(false)
+  const volumeKey = userId ? `u:${userId}` : `n:${name ?? ''}`
+  const [volume, setVolume] = useState(() => savedVolume(volumeKey))
+  const volumeRef = useRef(volume)
+  volumeRef.current = volume
+  const [boostFailed, setBoostFailed] = useState(false)
+  const [trackTick, setTrackTick] = useState(0)
+  // Exactly one element is heard: the louder copy, else the cleaned copy,
+  // else the <video> itself.
+  const route = () => {
+    if (ref.current) ref.current.muted = Boolean(cleanedRef.current || liveRef.current)
+    if (audioRef.current) audioRef.current.muted = liveRef.current
+  }
 
   // Attach after mount, not during render: a peer whose stream is already
   // known when its tile first appears would otherwise never get it. A phone
@@ -39,6 +72,7 @@ function PeerVideo({ stream, name, muted, denoised, onBlocked, unlockTick, getPe
     if (video.srcObject !== stream) video.srcObject = stream
     if (stream) video.play().catch((err) => { if (err?.name === 'NotAllowedError') onBlocked?.() })
     audioRef.current?.play().catch((err) => { if (err?.name === 'NotAllowedError') onBlocked?.() })
+    if (loudRef.current?.srcObject) loudRef.current.play().catch((err) => { if (err?.name === 'NotAllowedError') onBlocked?.() })
   }, [stream, unlockTick])
 
   // Cleaned here only when the sender's own denoiser isn't running (it
@@ -51,8 +85,9 @@ function PeerVideo({ stream, name, muted, denoised, onBlocked, unlockTick, getPe
     const teardown = () => {
       clearInterval(watchdog)
       cleanedRef.current?.stop(); cleanedRef.current = null
+      setCleanedTrack(null)
       if (audioRef.current) audioRef.current.srcObject = null
-      if (ref.current) ref.current.muted = false
+      route()
     }
     const attach = async () => {
       const track = stream.getAudioTracks()[0]
@@ -65,7 +100,8 @@ function PeerVideo({ stream, name, muted, denoised, onBlocked, unlockTick, getPe
         const video = ref.current
         if (!audio || !video) { cleaned.stop(); cleanedRef.current = null; return }
         audio.srcObject = new MediaStream([cleaned.track])
-        video.muted = true
+        setCleanedTrack(cleaned.track)
+        route()
         audio.play().catch((err) => { if (err?.name === 'NotAllowedError') onBlocked?.() })
         api.diag({ kind: 'receive.on', message: cleaned.engine, details: { peer: name ?? '' } })
         // Output gone quiet while the other side is audible: back to the plain sound.
@@ -112,6 +148,115 @@ function PeerVideo({ stream, name, muted, denoised, onBlocked, unlockTick, getPe
     }
   }, [stream, cleanHere])
 
+  // The audio track can arrive after the tile, on the same stream.
+  useEffect(() => {
+    if (!stream) return undefined
+    const bump = () => setTrackTick((n) => n + 1)
+    stream.addEventListener('addtrack', bump)
+    stream.addEventListener('removetrack', bump)
+    return () => { stream.removeEventListener('addtrack', bump); stream.removeEventListener('removetrack', bump) }
+  }, [stream])
+
+  // A person known by name first and by account a moment later keeps what
+  // was saved for the account.
+  const keyRef = useRef(volumeKey)
+  useEffect(() => {
+    if (keyRef.current === volumeKey) return
+    keyRef.current = volumeKey
+    const saved = savedVolume(volumeKey)
+    if (saved !== 1) setVolume(saved)
+  }, [volumeKey])
+
+  // A new connection (a reconnect, another device) gets another try.
+  useEffect(() => { setBoostFailed(false) }, [stream])
+
+  const boosting = volume !== 1 && !boostFailed
+  useEffect(() => {
+    if (!boosting || !stream) return undefined
+    const track = cleanedTrack ?? stream.getAudioTracks()[0]
+    const loud = loudRef.current
+    if (!track || !loud) return undefined
+    let chain
+    try {
+      chain = amplify(track, volumeRef.current)
+    } catch (err) {
+      api.diag({ kind: 'volume.failed', message: String(err?.message ?? err), details: { peer: name ?? '' } })
+      setBoostFailed(true)
+      return undefined
+    }
+    chainRef.current = chain
+    // The plain sound keeps playing until the engine really runs: a slider
+    // must never leave someone silent.
+    const goLive = (on) => {
+      if (liveRef.current === on) return
+      liveRef.current = on
+      if (on) {
+        loud.srcObject = new MediaStream([chain.track])
+        loud.play().catch((err) => { if (err?.name === 'NotAllowedError') onBlocked?.() })
+      } else {
+        loud.srcObject = null
+      }
+      route()
+    }
+    if (chain.context.state === 'running') goLive(true)
+    let paused = 0
+    let silent = 0
+    const watchdog = setInterval(() => {
+      const { in: input, out, state } = chain.levels()
+      if (state !== 'running') {
+        chain.context.resume().catch(() => {})
+        paused += 1
+        if (paused >= 2) goLive(false)
+        return
+      }
+      paused = 0
+      if (!liveRef.current) { goLive(true); return }
+      // Sound going in, nothing coming out: back to the plain sound for good.
+      silent = volumeRef.current > 0 && input > 0.003 && out < 1e-6 ? silent + 1 : 0
+      if (silent >= 3) {
+        api.diag({ kind: 'volume.silent', message: `${Math.round(volumeRef.current * 100)}%`, details: { peer: name ?? '', in: Number(input.toFixed(4)), state } })
+        goLive(false)
+        setBoostFailed(true)
+      }
+    }, 1000)
+    return () => {
+      clearInterval(watchdog)
+      goLive(false)
+      chain.stop()
+      if (chainRef.current === chain) chainRef.current = null
+    }
+  }, [stream, cleanedTrack, boosting, trackTick])
+
+  // Moving the slider changes the gain at once; the log hears of it once
+  // it has settled, with whether the louder copy is really what plays.
+  const firstVolume = useRef(true)
+  useEffect(() => {
+    chainRef.current?.setVolume(volume)
+    if (firstVolume.current) {
+      firstVolume.current = false
+      if (volume === 1) return undefined
+    }
+    const timer = setTimeout(() => {
+      api.diag({ kind: 'volume.set', message: `${Math.round(volume * 100)}%`, details: { peer: name ?? '', live: liveRef.current, cleanedHere: Boolean(cleanedRef.current), engine: chainRef.current?.context.state ?? null } })
+    }, 2000)
+    return () => clearTimeout(timer)
+  }, [volume])
+
+  const changeVolume = (value) => {
+    wakePlayback()
+    setVolume(value)
+    saveVolume(volumeKey, value)
+  }
+  const [panel, setPanel] = useState(false)
+  const panelRef = useRef(null)
+  useEffect(() => {
+    if (!panel) return undefined
+    const close = (event) => { if (!panelRef.current?.contains(event.target)) setPanel(false) }
+    document.addEventListener('pointerdown', close)
+    return () => document.removeEventListener('pointerdown', close)
+  }, [panel])
+  const pct = Math.round(volume * 100)
+
   // No picture arriving (their camera is off or broken): a plain tile with
   // their initial instead of an empty or green frame.
   const [hasPicture, setHasPicture] = useState(true)
@@ -142,8 +287,42 @@ function PeerVideo({ stream, name, muted, denoised, onBlocked, unlockTick, getPe
       <video ref={ref} autoPlay playsInline style={hasPicture ? undefined : { visibility: 'hidden' }} />
       {!hasPicture && <div className="tile-nopicture"><span>{(name ?? '?').trim().charAt(0).toUpperCase()}</span><small>Camera is off</small></div>}
       <audio ref={audioRef} autoPlay />
+      <audio ref={loudRef} autoPlay />
       <span className="tile-label">{name ?? 'Participant'}</span>
       {muted && <MutedIcon />}
+      <div className="tile-volume-wrap" ref={panelRef}>
+        {!panel && (
+        <button
+          type="button"
+          className={`tile-volume ${volume !== 1 ? 'changed' : ''}`}
+          onClick={() => { wakePlayback(); setPanel((open) => !open) }}
+          title={`Volume: ${pct}%`}
+          aria-label={`Volume for ${name ?? 'this person'}: ${pct}%`}
+        >
+          <SpeakerIcon volume={volume} />
+          {volume !== 1 && <span>{pct}%</span>}
+        </button>
+        )}
+        {panel && (
+          <div className="tile-volume-panel">
+            <input
+              type="range"
+              autoFocus
+              min="0"
+              max={MAX_VOLUME * 100}
+              step="10"
+              value={pct}
+              onChange={(event) => changeVolume(Number(event.target.value) / 100)}
+              aria-label={`Volume for ${name ?? 'this person'}`}
+            />
+            <div className="tile-volume-row">
+              <button type="button" onClick={() => changeVolume(1)} title="Back to 100%" aria-label="Back to 100%">{pct}%</button>
+              <button type="button" onClick={() => setPanel(false)}>Done</button>
+            </div>
+            {boostFailed && pct !== 100 && <small>Not available in this browser</small>}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -371,7 +550,7 @@ export default function VideoGrid({
         </div>
 
         {Object.entries(peers).map(([peerId, peer]) => (
-          <PeerVideo key={peerId} stream={peer.stream} name={peer.name} muted={peer.muted} denoised={peer.denoised} onBlocked={onPlaybackBlocked} unlockTick={unlockTick} getPeerConnection={() => connectionsRef?.current?.[peerId] ?? (sfuRef?.current ? { getStats: async () => (await sfuRef.current.remoteReport(peerId)) ?? new Map() } : undefined)} />
+          <PeerVideo key={peerId} stream={peer.stream} name={peer.name} userId={peer.userId} muted={peer.muted} denoised={peer.denoised} onBlocked={onPlaybackBlocked} unlockTick={unlockTick} getPeerConnection={() => connectionsRef?.current?.[peerId] ?? (sfuRef?.current ? { getStats: async () => (await sfuRef.current.remoteReport(peerId)) ?? new Map() } : undefined)} />
         ))}
       </div>
     </div>

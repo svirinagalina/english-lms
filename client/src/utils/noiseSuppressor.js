@@ -228,6 +228,15 @@ export function primeDenoiser() {
   context().catch(() => {})
 }
 
+// The same engine for playing someone louder (utils/playbackGain.js): one
+// audio context per page, already started by the "Join call" click. Called
+// again from the volume slider, a gesture, in case the browser paused it.
+export function playbackContext() {
+  if (!audioContext) audioContext = createContext()
+  if (audioContext.state !== 'running') audioContext.resume().catch(() => {})
+  return audioContext
+}
+
 async function context() {
   if (!contextPromise) {
     contextPromise = (async () => {
