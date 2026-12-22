@@ -22,7 +22,7 @@ import SpeakingTrainer from './pages/SpeakingTrainer'
 import UnitPractice from './pages/UnitPractice'
 import Plans from './pages/Plans'
 import { isNativeApp } from './utils/native'
-import Landing from './pages/Landing'
+import { goToTrialSite, guestGoesToSignIn, rememberSignedIn } from './utils/homeRedirect'
 import VerifyEmail from './pages/VerifyEmail'
 import Author from './pages/Author'
 import MistakePractice from './pages/MistakePractice'
@@ -70,16 +70,21 @@ function RequireAuth({ children, roles }) {
   return children
 }
 
-// The site's address: the platform for those signed in, the landing page
-// with "Create an account" / "Sign in" for everyone else (the app opens
-// straight on sign-in, as before).
+function ToTrialSite() {
+  useEffect(goToTrialSite, [])
+  return <div className="centered">Loading…</div>
+}
+
+// The site's address: the platform for those signed in, Galina's landing for
+// new visitors (utils/homeRedirect.js), sign-in for the app and for devices
+// that were signed in before.
 function HomeRoute() {
   const { user, loading } = useAuth()
   // The first lesson links from the Advent site were /?advent=<id>.
   const [params] = useSearchParams()
   if (params.get('advent')) return <Navigate to={`/lesson/${encodeURIComponent(params.get('advent'))}`} replace />
   if (loading) return <div className="centered">Loading…</div>
-  if (!user) return isNativeApp() ? <Navigate to="/login" replace /> : <Landing />
+  if (!user) return isNativeApp() || guestGoesToSignIn() ? <Navigate to="/login" replace /> : <ToTrialSite />
   if (user.needsSignup) return <Navigate to="/finish-signup" replace />
   if (user.trialOver) return <Navigate to="/trial-over" replace />
   return <Classrooms />
@@ -138,6 +143,7 @@ export default function App() {
   const location = useLocation()
   // The New Year look follows the account to every device (My profile).
   useEffect(() => { adoptAccountChoice(user) }, [user?.id])
+  useEffect(() => { if (user) rememberSignedIn() }, [user?.id])
   // Which section the signed-in person opened (the owner's activity view).
   useEffect(() => {
     const section = user && sectionOf(location.pathname)
