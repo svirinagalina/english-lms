@@ -167,3 +167,25 @@ test('students put their own pictures on their board, not on another student\'s'
   const teacherB = await signedIn(server.base, school.people.teacherB)
   assert.equal((await teacherB.post(`/api/boards/${board.id}/images`, { data: png })).status, 404)
 })
+
+test('a picture is sent as the file itself, to a board and to Writing', async () => {
+  const board = await prisma.board.create({ data: { classroomId: school.rooms.student.id } })
+  const signIn = await fetch(`${server.base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: school.people.student.email, password: 'test-password-1' }) })
+  const cookie = signIn.headers.get('set-cookie').split(';')[0]
+  const bytes = Buffer.from('RIFF fake WEBP')
+  const send = (url, type, body) => fetch(`${server.base}${url}`, { method: 'POST', headers: { cookie, 'content-type': type }, body })
+  for (const url of [`/api/boards/${board.id}/images`, `/api/classrooms/${school.rooms.student.id}/writing/images`]) {
+    const saved = await send(url, 'image/webp', bytes)
+    assert.equal(saved.status, 201)
+    const { src } = await saved.json()
+    assert.match(src, /^\/uploads\/[a-z0-9]+\/[a-f0-9]+\.webp$/)
+    const back = await fetch(server.base + src, { headers: { cookie } })
+    assert.equal(back.headers.get('content-type'), 'image/webp')
+    assert.deepEqual(Buffer.from(await back.arrayBuffer()), bytes)
+    assert.equal((await send(url, 'image/svg+xml', '<svg/>')).status, 400)
+    assert.equal((await send(url, 'image/png', '')).status, 400)
+    assert.equal((await send(url, 'image/png', Buffer.alloc(5 * 1024 * 1024 + 1))).status, 413)
+  }
+  const other = await prisma.board.create({ data: { classroomId: school.rooms.student2.id } })
+  assert.equal((await send(`/api/boards/${other.id}/images`, 'image/webp', bytes)).status, 404)
+})

@@ -5,16 +5,13 @@ import { boardFor } from '../boardPrivacy.js'
 import { limitedToSite, siteStudentIds, maySeeStudent } from '../partnerScope.js'
 import { requireAuth, requireRole, isAdmin } from '../auth.js'
 import { forgetBoard } from '../boardStore.js'
+import { imageBody, saveImage } from '../imageUpload.js'
 import { settleDocuments, dropDocument, deleteTabsOf, HOMEWORK_PREFIX } from '../docStore.js'
-import { randomBytes } from 'crypto'
-import { mkdir, writeFile } from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
 const UPLOAD_ROOT = process.env.UPLOAD_DIR
   ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../uploads')
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
 
 export const classroomsRouter = Router()
 
@@ -482,10 +479,8 @@ classroomsRouter.delete('/:id/boards/:boardId', requireRole('OWNER', 'TEACHER'),
   res.json({ ok: true })
 })
 
-// Accepts a data URL, stores the file, returns a path the board element can
-// reference. Data URLs are the simplest way to get a pasted screenshot here
-// without a multipart dependency.
-classroomsRouter.post('/:id/boards/:boardId/images', requireRole('OWNER', 'TEACHER'), async (req, res) => {
+// Stores a picture, returns a path the board element can reference.
+classroomsRouter.post('/:id/boards/:boardId/images', requireRole('OWNER', 'TEACHER'), imageBody, async (req, res) => {
   const classroom = await accessibleClassroom(req.user, req.params.id)
   if (!classroom) return res.status(404).json({ error: 'Classroom not found' })
 
@@ -495,41 +490,15 @@ classroomsRouter.post('/:id/boards/:boardId/images', requireRole('OWNER', 'TEACH
   })
   if (!board) return res.status(404).json({ error: 'Board not found' })
 
-  const dataUrl = typeof req.body?.data === 'string' ? req.body.data : ''
-  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,(.+)$/)
-  if (!match) return res.status(400).json({ error: 'Only PNG, JPEG, GIF or WebP images are accepted' })
-
-  const bytes = Buffer.from(match[2], 'base64')
-  if (bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ error: 'Image is larger than 5 MB' })
-
-  const extension = IMAGE_TYPES[match[1]]
-  const fileName = `${randomBytes(12).toString('hex')}.${extension}`
-  const directory = path.join(UPLOAD_ROOT, board.id.toLowerCase())
-
-  await mkdir(directory, { recursive: true })
-  await writeFile(path.join(directory, fileName), bytes)
-
-  res.status(201).json({ src: `/uploads/${board.id.toLowerCase()}/${fileName}` })
+  await saveImage(req, res, UPLOAD_ROOT, board.id)
 })
 
 // Screenshots pasted into the writing document; the student may add them too.
-classroomsRouter.post('/:id/writing/images', async (req, res) => {
+classroomsRouter.post('/:id/writing/images', imageBody, async (req, res) => {
   const classroom = await accessibleClassroom(req.user, req.params.id)
   if (!classroom) return res.status(404).json({ error: 'Classroom not found' })
 
-  const dataUrl = typeof req.body?.data === 'string' ? req.body.data : ''
-  const match = dataUrl.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,(.+)$/)
-  if (!match) return res.status(400).json({ error: 'Only PNG, JPEG, GIF or WebP images are accepted' })
-
-  const bytes = Buffer.from(match[2], 'base64')
-  if (bytes.length > MAX_IMAGE_BYTES) return res.status(413).json({ error: 'Image is larger than 5 MB' })
-
-  const fileName = `${randomBytes(12).toString('hex')}.${IMAGE_TYPES[match[1]]}`
-  const directory = path.join(UPLOAD_ROOT, classroom.id.toLowerCase())
-  await mkdir(directory, { recursive: true })
-  await writeFile(path.join(directory, fileName), bytes)
-
-  res.status(201).json({ src: `/uploads/${classroom.id.toLowerCase()}/${fileName}` })
+  await saveImage(req, res, UPLOAD_ROOT, classroom.id)
 })
 
 // --- Homework documents --------------------------------------------------------

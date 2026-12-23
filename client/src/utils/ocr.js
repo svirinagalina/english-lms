@@ -94,6 +94,16 @@ export function ocrWords(src) {
   return null
 }
 
+// The same picture under a second address (a pasted one, once its file is
+// saved): what was recognized, or is being recognized, counts for both.
+export function sameImage(from, to) {
+  if (resolved.has(from)) resolved.set(to, resolved.get(from))
+  const running = inFlight.get(from)
+  if (!running || inFlight.has(to)) return
+  inFlight.set(to, running)
+  running.then((words) => resolved.set(to, words), () => inFlight.delete(to))
+}
+
 // Resolves once recognition for this src finishes (immediately if it
 // already has). Used to re-run a hover check for a pointer that hasn't
 // moved since OCR started, since nothing else would trigger that recheck.

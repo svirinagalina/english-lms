@@ -390,9 +390,9 @@ export default function Classroom() {
             onInserted={() => { setInsertBlock(null); setSearchParams((p) => { p.delete('summary'); p.set('board', openBoard.id); return p }, { replace: true }) }}
             onMistake={isStaff && (!isPersonal || boardAssignees.length || myStudents.length) ? (body, chosen) => api.addMistake(isPersonal ? (chosen ?? singleAssignee) : id, { ...body, boardId: openBoard.id }) : undefined}
             onMistakeRemoved={isStaff && !isPersonal ? (elementId) => api.deleteMistakeByElement(elementId).catch(() => {}) : undefined}
-            onUploadImage={async (dataUrl) => {
+            onUploadImage={async (blob) => {
               try {
-                const { src } = await api.uploadImageToBoard(openBoard.id, dataUrl)
+                const { src } = await api.uploadImageToBoard(openBoard.id, blob)
                 return src
               } catch (err) {
                 setError(err.message)

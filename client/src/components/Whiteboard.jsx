@@ -2,7 +2,9 @@ import { Link } from 'react-router-dom'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import '../styles/whiteboard.css'
 import { isEnglishWord, lookupWord, phraseOf, wholeWordsIn, wordAt } from '../utils/dictionary'
-import { ocrWords, whenOcrReady } from '../utils/ocr'
+import { ocrWords, sameImage, whenOcrReady } from '../utils/ocr'
+import { isImageFile, prepareImage } from '../utils/image'
+import { canPaste, enterBoard, failUpload, finishUpload, isLocalSrc, isPending, leaveBoard, returnToBoard, sendable, startUpload } from '../utils/boardUploads'
 import { linesOfWords } from '../utils/areaText'
 import { isMobile, useNarrow } from '../utils/device'
 import WordCard, { PlayButton } from './WordCard'
@@ -786,7 +788,8 @@ function drawImageElement(ctx, element, alpha = 1) {
 
   const crop = element.crop ?? FULL_CROP
   ctx.save()
-  ctx.globalAlpha = alpha
+  // Faded: its file is still going up, nobody else sees it yet.
+  ctx.globalAlpha = isPending(element.src) ? alpha * 0.6 : alpha
   ctx.drawImage(
     image,
     crop.x * image.naturalWidth, crop.y * image.naturalHeight,
@@ -1225,83 +1228,6 @@ function mistakeNoteParts(text) {
 
 // Some drags (a screenshot straight from its corner preview) arrive with no
 // MIME type, so the name decides then.
-const isImageFile = (file) => Boolean(file) && (file.type.startsWith('image/') || (!file.type && /\.(png|jpe?g|gif|webp|tiff?)$/i.test(file.name)))
-
-// The server takes PNG/JPEG/GIF/WebP up to 5 MB. A Retina screenshot of a
-// PDF page is often bigger, and a selection dragged out of Preview arrives as
-// TIFF, which Chrome can't even show — both used to fail. Every picture is
-// redrawn here: at most 2400 px on its long side, PNG when that stays small
-// (crisp text), otherwise JPEG. A GIF is kept as is so it still moves.
-const MAX_SIDE = 2400
-const MAX_UPLOAD = 3.5 * 1024 * 1024
-
-const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
-  const reader = new FileReader()
-  reader.onload = () => resolve(reader.result)
-  reader.onerror = reject
-  reader.readAsDataURL(blob)
-})
-
-const loadImage = (src) => new Promise((resolve, reject) => {
-  const image = new Image()
-  image.onload = () => resolve(image)
-  image.onerror = reject
-  image.src = src
-})
-
-async function decodeTiff(file) {
-  const UTIF = (await import('utif')).default
-  const buffer = await file.arrayBuffer()
-  const pages = UTIF.decode(buffer)
-  UTIF.decodeImage(buffer, pages[0])
-  const rgba = UTIF.toRGBA8(pages[0])
-  const canvas = document.createElement('canvas')
-  canvas.width = pages[0].width
-  canvas.height = pages[0].height
-  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length), canvas.width, canvas.height), 0, 0)
-  return canvas
-}
-
-async function prepareImage(file) {
-  if (file.type === 'image/gif' && file.size <= MAX_UPLOAD) {
-    const dataUrl = await readAsDataUrl(file)
-    const image = await loadImage(dataUrl)
-    return { dataUrl, size: { w: image.naturalWidth, h: image.naturalHeight } }
-  }
-
-  let source
-  const url = URL.createObjectURL(file)
-  try { source = await loadImage(url) } catch {
-    if (!/tiff?$/i.test(file.type) && !/\.tiff?$/i.test(file.name)) throw new Error('unreadable')
-    source = await decodeTiff(file)
-  } finally { URL.revokeObjectURL(url) }
-
-  const w0 = source.naturalWidth ?? source.width
-  const h0 = source.naturalHeight ?? source.height
-  const scale = Math.min(1, MAX_SIDE / Math.max(w0, h0))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(w0 * scale))
-  canvas.height = Math.max(1, Math.round(h0 * scale))
-  canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height)
-
-  let dataUrl = canvas.toDataURL('image/png')
-  if (dataUrl.length * 0.75 > MAX_UPLOAD) {
-    // JPEG has no transparency: put the picture on white first.
-    const flat = document.createElement('canvas')
-    flat.width = canvas.width
-    flat.height = canvas.height
-    const ctx = flat.getContext('2d')
-    ctx.fillStyle = '#ffffff'
-    ctx.fillRect(0, 0, flat.width, flat.height)
-    ctx.drawImage(canvas, 0, 0)
-    for (const quality of [0.9, 0.8, 0.65, 0.5]) {
-      dataUrl = flat.toDataURL('image/jpeg', quality)
-      if (dataUrl.length * 0.75 <= MAX_UPLOAD) break
-    }
-  }
-  return { dataUrl, size: { w: canvas.width, h: canvas.height } }
-}
-
 const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, subtitle, onClose, backLabel = '← Back', onStartCall, joinCallHref = null, onOpenWriting, canSpotlight = false, onUploadImage, onAssist, assistEnabled, wordPicker = false, saveAllMoves = false, focusElementId = null, onMistake, onMistakeRemoved, insertBlock = null, onInserted, onAddWords, onRecentWords, students = null, writingStudents = null, loadDriveAudio, onAddDriveAudio }, ref) {
   const [assisting, setAssisting] = useState(null)
   const [exporting, setExporting] = useState(false)
@@ -1775,7 +1701,8 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
             elements = elements.filter((e) => e.id !== id)
             socket.emit('board:delete', id)
           } else if (local.has(id)) {
-            const element = local.get(id)
+            const element = sendable(local.get(id))
+            if (!element) continue
             const index = elements.findIndex((e) => e.id === id)
             if (index === -1) elements.push(element)
             else elements[index] = element
@@ -1783,6 +1710,15 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
           }
         }
         ops.clear()
+      }
+      // Pictures whose file is still going up: the server hasn't got them.
+      for (const element of local.values()) {
+        if (isLocalSrc(element.src) && !sendable(element) && !elements.some((e) => e.id === element.id)) elements.push(element)
+      }
+      for (const element of returnToBoard(boardId)) {
+        const ready = sendable(element)
+        elements.push(ready ?? element)
+        if (ready) socket.emit('board:add', ready)
       }
       elementsRef.current = elements
       if (quiet) { scheduleRender(); bump(); return }
@@ -1852,6 +1788,13 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       bumpSoon()
     }
 
+    enterBoard(boardId, (local, src) => {
+      const ready = elementsRef.current.filter((e) => e.src === local).map((e) => ({ ...e, src }))
+      const byId = new Map(ready.map((e) => [e.id, e]))
+      elementsRef.current = elementsRef.current.map((e) => byId.get(e.id) ?? e)
+      for (const element of ready) emitRef.current('board:add', element)
+      scheduleRender()
+    })
     socket.on('board:add', onAdd)
     socket.on('board:update', onUpdate)
     socket.on('board:delete', onDelete)
@@ -1877,6 +1820,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     socket.on('board:timer', onTimer)
 
     return () => {
+      leaveBoard(boardId, elementsRef.current)
       socket.off('connect', reopen)
       socket.off('board:add', onAdd)
       socket.off('board:update', onUpdate)
@@ -1938,6 +1882,10 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   const offlineOpsRef = useRef(new Map())
   const emit = (event, payload) => {
     const socket = socketRef.current
+    if (event === 'board:add' || event === 'board:update') {
+      payload = sendable(payload)
+      if (!payload) return // goes out when its picture is up
+    }
     if (socket && socket.connected === false) {
       if (event === 'board:add' || event === 'board:update') offlineOpsRef.current.set(payload.id, 'upsert')
       else if (event === 'board:delete') offlineOpsRef.current.set(payload, 'delete')
@@ -1946,6 +1894,8 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     }
     socket?.emit(event, payload)
   }
+  const emitRef = useRef(emit)
+  emitRef.current = emit
   // Elements this person made: added in this session, or stored with their id as author.
   const { user: me } = useAuth()
   const ownIdsRef = useRef(new Set())
@@ -2103,30 +2053,54 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   // is looking, about as wide as the screen so the print stays readable.
   const placePage = async (dataUrl) => {
     if (!onUploadImage) return
-    const size = await new Promise((resolve) => {
-      const probe = new Image()
-      probe.onload = () => resolve({ w: probe.naturalWidth, h: probe.naturalHeight })
-      probe.onerror = () => resolve({ w: 1400, h: 1980 })
-      probe.src = dataUrl
-    })
-    const src = await onUploadImage(dataUrl)
-    if (!src) throw new Error('The page could not be saved')
+    const { blob, size } = await prepareImage(await (await fetch(dataUrl)).blob())
     const rect = canvasRef.current.getBoundingClientRect()
     const view = viewRef.current
     const w = (rect.width * 0.7) / view.scale
-    const h = size.h * (w / size.w)
-    const element = {
-      id: newId(), type: 'image', color: '#000000', width: 1,
+    const saved = putPicture(blob, {
       x: (rect.width / 2 - view.x) / view.scale - w / 2,
       y: (rect.height * 0.08 - view.y) / view.scale,
-      w, h, src
-    }
-    commitRef.current?.(element)
+      w, h: size.h * (w / size.w)
+    })
     selectedRef.current = []
     setTool('select')
     scheduleRender()
     bump()
+    if (!(await saved)) throw new Error('The page could not be saved')
   }
+
+  // The picture is on the board at once, faded, while its file goes up; the
+  // others get it when the file is there (boardUploads.js). → true once saved.
+  const putPicture = async (blob, box) => {
+    const local = URL.createObjectURL(blob)
+    startUpload(local, boardId)
+    const element = { id: newId(), type: 'image', color: '#000000', width: 1, ...box, src: local }
+    commitRef.current?.(element)
+    selectedRef.current = [element.id]
+    const src = await onUploadImage(blob)
+    if (src) {
+      // The picture is here already: no need to download it again.
+      if (imageCache.has(local)) imageCache.set(src, imageCache.get(local))
+      sameImage(local, src)
+      finishUpload(local, src)
+      scheduleRender()
+      return true
+    }
+    // Not saved: it must not look as if it were, nor vanish without a word.
+    failUpload(local)
+    showToast('The picture was not saved — check the connection and add it again')
+    const lost = (e) => e?.src === local
+    elementsRef.current = elementsRef.current.filter((e) => !lost(e))
+    const history = historyRef.current
+    const keep = (action) => !(action.type === 'batch' ? action.actions : [action]).some((op) => lost(op.element ?? op.after))
+    history.undo = history.undo.filter(keep)
+    history.redo = history.redo.filter(keep)
+    scheduleRender()
+    bump()
+    return false
+  }
+  const putPictureRef = useRef(null)
+  putPictureRef.current = putPicture
 
   const placeImage = useCallback(async (file) => {
     if (!onUploadImage) return
@@ -2140,31 +2114,20 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       showToast('This picture could not be read — try a PNG or JPEG')
       return
     }
-    const { dataUrl, size } = prepared
-
-    const src = await onUploadImage(dataUrl)
-    if (!src) return
-
+    const { blob, size } = prepared
+    if (!canvasRef.current) return
     const rect = canvasRef.current.getBoundingClientRect()
     const view = viewRef.current
     const maxWidth = (rect.width * 0.6) / view.scale
     const scale = Math.min(1, maxWidth / size.w)
     const w = size.w * scale
     const h = size.h * scale
-
-    const element = {
-      id: newId(),
-      type: 'image',
-      color: '#000000',
-      width: 1,
+    putPictureRef.current(blob, {
       x: (rect.width / 2 - view.x) / view.scale - w / 2,
       y: (rect.height / 2 - view.y) / view.scale - h / 2,
       w,
-      h,
-      src
-    }
-    commitRef.current?.(element)
-    selectedRef.current = [element.id]
+      h
+    })
     setTool('select')
   }, [onUploadImage])
 
@@ -2264,7 +2227,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   const copySelection = async () => {
     const items = selectedElements()
     if (!items.length) return false
-    clipboardRef.current = items.map((item) => structuredClone(item))
+    clipboardRef.current = items.map((item) => structuredClone(sendable(item) ?? item))
     pasteCountRef.current = 0
     try {
       await navigator.clipboard.writeText(JSON.stringify({ mark: CLIPBOARD_MARK, elements: clipboardRef.current }))
@@ -2277,6 +2240,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   // Inserts copies shifted so they do not land exactly on the originals;
   // repeated pastes step further each time.
   const pasteElements = (source) => {
+    source = source?.map((item) => sendable(item) ?? item).filter((item) => canPaste(item, boardId))
     if (!source?.length) return
     pasteCountRef.current += 1
     const shift = PASTE_OFFSET * pasteCountRef.current

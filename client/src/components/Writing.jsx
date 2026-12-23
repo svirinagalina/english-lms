@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
+import { prepareImage } from '../utils/image'
 import { isEnglishWord, lookupWord, wordAt } from '../utils/dictionary'
 import WordCard from './WordCard'
 import DictionaryPanel from './DictionaryPanel'
@@ -876,13 +877,8 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
   const insertImage = async (file, at = currentSelection()?.end ?? totalLength(runsRef.current)) => {
     if (!file || !file.type.startsWith('image/')) return
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result)
-        reader.onerror = reject
-        reader.readAsDataURL(file)
-      })
-      const { src } = await api.uploadWritingImage(classroomId, dataUrl)
+      const { blob } = await prepareImage(file).catch(() => { throw new Error('This picture could not be read — try a PNG or JPEG') })
+      const { src } = await api.uploadWritingImage(classroomId, blob)
       // The text may have changed while uploading; stay inside it.
       at = Math.min(at, totalLength(runsRef.current))
       const next = runsRef.current.map((r) => ({ ...r }))
@@ -994,13 +990,8 @@ export default function Writing({ socketRef, classroomId, docKey, onHomework, us
     setFillingSlot(ordinal)
     setActiveSlot(null)
     try {
-      const dataUrl = await new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(reader.result)
-        reader.onerror = reject
-        reader.readAsDataURL(file)
-      })
-      const { src } = await api.uploadWritingImage(classroomId, dataUrl)
+      const { blob } = await prepareImage(file).catch(() => { throw new Error('This picture could not be read — try a PNG or JPEG') })
+      const { src } = await api.uploadWritingImage(classroomId, blob)
       const index = slotIndex(ordinal)
       if (index < 0) return true // the box was deleted meanwhile
       const next = runsRef.current.map((r, i) => (i === index ? { ...r, src } : r))

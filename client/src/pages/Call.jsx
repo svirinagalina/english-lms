@@ -2209,9 +2209,9 @@ export default function Call() {
               loadDriveAudio={isStaff ? loadDriveAudio : undefined}
               onAddDriveAudio={isStaff ? (fileId) => api.driveAudioToBoard(fileId, boardId) : undefined}
               onUploadImage={boardId
-                ? async (dataUrl) => {
+                ? async (blob) => {
                     try {
-                      const { src } = await api.uploadImageToBoard(boardId, dataUrl)
+                      const { src } = await api.uploadImageToBoard(boardId, blob)
                       return src
                     } catch (err) {
                       // A banner, not the error page: the lesson goes on.

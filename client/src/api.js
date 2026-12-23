@@ -35,6 +35,26 @@ async function request(path, options = {}) {
   return data
 }
 
+// A picture's file, sent as it is (in base64 inside JSON it was a third
+// bigger). The relay sometimes stalls or cuts an upload: up to three tries.
+async function sendImage(path, blob) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(`/api${path}`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': blob.type }, body: blob, signal: AbortSignal.timeout(60000)
+      })
+      const data = await response.json().catch(() => ({}))
+      if (response.ok) return data
+      throw Object.assign(new Error(data.error ?? 'Upload failed'), { status: response.status })
+    } catch (error) {
+      if ((error.status && error.status < 500) || attempt === 3) {
+        throw error.status ? error : new Error('no connection, please try again')
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1500))
+    }
+  }
+}
+
 export const api = {
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),
@@ -219,8 +239,7 @@ export const api = {
   createHomeworkDoc: (classroomId, title) => request(`/classrooms/${classroomId}/homework-docs`, { method: 'POST', body: { title } }),
   renameHomeworkDoc: (classroomId, docId, title) => request(`/classrooms/${classroomId}/homework-docs/${docId}`, { method: 'PATCH', body: { title } }),
   deleteHomeworkDoc: (classroomId, docId) => request(`/classrooms/${classroomId}/homework-docs/${docId}`, { method: 'DELETE' }),
-  uploadWritingImage: (classroomId, data) =>
-    request(`/classrooms/${classroomId}/writing/images`, { method: 'POST', body: { data } }),
+  uploadWritingImage: (classroomId, blob) => sendImage(`/classrooms/${classroomId}/writing/images`, blob),
   createCall: (body) => request('/calls', { method: 'POST', body }),
   createScratchBoard: (token) => request(`/calls/${token}/scratch-board`, { method: 'POST' }),
   listCalls: () => request('/calls'),
@@ -285,8 +304,7 @@ export const api = {
   renameBoard: (id, boardId, title) =>
     request(`/classrooms/${id}/boards/${boardId}`, { method: 'PATCH', body: { title } }),
   // Anyone who may draw on the board, students too.
-  uploadImageToBoard: (boardId, data) =>
-    request(`/boards/${boardId}/images`, { method: 'POST', body: { data } }),
+  uploadImageToBoard: (boardId, blob) => sendImage(`/boards/${boardId}/images`, blob),
   driveAudioToBoard: (fileId, boardId) =>
     request(`/drive/files/${encodeURIComponent(fileId)}/board`, { method: 'POST', body: { boardId } }),
   uploadBoardImage: (id, boardId, data) =>
