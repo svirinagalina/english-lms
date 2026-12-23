@@ -2,7 +2,8 @@ import { Link } from 'react-router-dom'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import '../styles/whiteboard.css'
 import { isEnglishWord, lookupWord, phraseOf, wholeWordsIn, wordAt } from '../utils/dictionary'
-import { ocrWords } from '../utils/ocr'
+import { ocrWords, whenOcrReady } from '../utils/ocr'
+import { linesOfWords } from '../utils/areaText'
 import { isMobile, useNarrow } from '../utils/device'
 import WordCard, { PlayButton } from './WordCard'
 import PhraseChip from './PhraseChip'
@@ -744,6 +745,33 @@ function wordUnderImagePoint(element, px, py) {
   return hit ? hit.text.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '') : null
 }
 
+const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+// The text under a box on the board: typed texts and notes it touches, and
+// the words of a picture that lie inside it (recognized in the browser).
+async function textInBox(elements, box) {
+  const parts = []
+  for (const element of [...elements].sort((a, b) => boundsOf(a).y - boundsOf(b).y)) {
+    if (element.type === 'image') {
+      const words = await whenOcrReady(element.src)
+      const image = imageFor(element.src)
+      if (!image.naturalWidth) continue
+      const crop = element.crop ?? FULL_CROP
+      const sx = (crop.w * image.naturalWidth) / element.w
+      const sy = (crop.h * image.naturalHeight) / element.h
+      const left = crop.x * image.naturalWidth
+      const top = crop.y * image.naturalHeight
+      // Only what shows: not past the crop, however far the box goes.
+      const x0 = left + Math.max(0, box.x - element.x) * sx
+      const y0 = top + Math.max(0, box.y - element.y) * sy
+      const x1 = left + Math.min(element.w, box.x + box.w - element.x) * sx
+      const y1 = top + Math.min(element.h, box.y + box.h - element.y) * sy
+      parts.push(linesOfWords(words, { x0, y0, x1, y1 }))
+    } else parts.push(String(element.text ?? '').split('\n').map((line) => textRuns(line).map((run) => run.text).join('')).join('\n'))
+  }
+  return parts.filter(Boolean).join('\n\n')
+}
+
 // --- Drawing ------------------------------------------------------------------
 
 function drawImageElement(ctx, element, alpha = 1) {
@@ -1286,6 +1314,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
   const frameRef = useRef(null)
   const selectedRef = useRef([])
   const marqueeRef = useRef(null)
+  const askedAreaRef = useRef(null) // the area questions are being written for
   const cropRef = useRef(null)
   const clipboardRef = useRef([])
   const pasteCountRef = useRef(0)
@@ -1656,7 +1685,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       drawImageElement(ctx, { ...cropping, ...full, crop: FULL_CROP }, 0.35)
       drawImageElement(ctx, cropping)
       drawHandles(ctx, cropping, view.scale, '#eab308')
-    } else if (toolRef.current === 'select') {
+    } else if (toolRef.current === 'select' || toolRef.current === 'questions') {
       const items = selectedElements()
       // The open text shows its own faint frame; handles on top of it got in the way of the caret.
       if (items.length && !editingId) {
@@ -1671,7 +1700,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
         drawHandles(ctx, unionBounds(items), view.scale)
       }
 
-      const marquee = marqueeRef.current
+      const marquee = marqueeRef.current ?? askedAreaRef.current
       if (marquee) {
         ctx.save()
         ctx.fillStyle = 'rgba(99, 102, 241, 0.12)'
@@ -2325,10 +2354,65 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       .map((w) => w.trim())
       .filter(Boolean)
 
+  const boardIdRef = useRef(boardId)
+  boardIdRef.current = boardId
+
+  // Speaking questions on the outlined piece of the board — a grammar rule
+  // or a vocabulary unit on a textbook page, typed text too. They go beside
+  // the page, not over it, and the view stays where it is.
+  const questionsForArea = async (box) => {
+    if (!onAssist || assisting) return
+    const touched = elementsRef.current.filter((item) => ['image', 'text', 'note'].includes(item.type) && touches(boundsOf(item), box))
+    if (!touched.length) { showToast('Drag a box over a rule or a word list on the board'); return }
+    const board = boardId
+    setAssisting('material')
+    showToast('Writing questions…')
+    askedAreaRef.current = box
+    scheduleRender()
+    try {
+      const text = await textInBox(touched, box)
+      if (!/[a-z]{2}/i.test(text)) { showToast('No English text found in this area'); return }
+      const items = await onAssist('material', text)
+      if (boardIdRef.current !== board) return // another board was opened meanwhile
+      if (!items?.length) { showToast('No questions came back: try a bigger area'); return }
+
+      const { scale } = viewRef.current
+      const fontSize = Math.round(Math.min(48, Math.max(16, 20 / scale)))
+      const group = unionBounds(touched)
+      const element = {
+        id: newId(), type: 'text', color: COLORS[0], width: 6, fontSize, w: fontSize * 32,
+        x: group.x + group.w + fontSize * 2, y: Math.max(group.y, box.y),
+        text: items.map((i) => i.question).join('\n\n')
+      }
+      // Below whatever is already there (the questions on the rule above, say).
+      const others = elementsRef.current.filter((item) => item.type !== 'path').map(boundsOf).sort((a, b) => a.y - b.y)
+      for (const other of others) if (touches(boundsOf(element), other)) element.y = other.y + other.h + fontSize * 2
+      commit(element)
+      selectedRef.current = [element.id]
+      bump()
+      setToast(null) // «Writing questions…» is done
+      const rect = canvasRef.current.getBoundingClientRect()
+      const onScreen = { x: -viewRef.current.x / scale, y: -viewRef.current.y / scale, w: rect.width / scale, h: rect.height / scale }
+      if (!touches({ x: element.x, y: element.y, w: fontSize * 8, h: fontSize * 2 }, { ...onScreen, w: onScreen.w - fontSize * 8 })) showToast('The questions are on the board, to the right of the page')
+    } catch (err) {
+      showToast(`Questions: ${err?.message || 'could not read this area'}`)
+    } finally {
+      askedAreaRef.current = null
+      setAssisting(null)
+      scheduleRender()
+    }
+  }
+
   const runAssist = async (mode) => {
     if (!onAssist || assisting) return
     const words = selectedWords()
     if (!words.length) return
+    // Sentences, not a word list: a rule typed or pasted as text.
+    const texts = selectedElements().filter((item) => item.type === 'text' || item.type === 'note')
+    if (mode === 'questions' && texts.some((item) => String(item.text ?? '').split('\n').some((line) => line.trim().split(/\s+/).length > 8))) {
+      questionsForArea(unionBounds(texts))
+      return
+    }
 
     setAssisting(mode)
     try {
@@ -2486,6 +2570,13 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
         if (onMistake && event.key.toLowerCase() === 'x' && !shortcut) {
           event.preventDefault()
           setMistakesOpen((v) => !v)
+          return
+        }
+        if (onAssist && assistEnabled && event.key.toLowerCase() === 'q') {
+          event.preventDefault()
+          pickTool('questions')
+          scheduleRender()
+          bump()
           return
         }
         if (shortcut) {
@@ -2847,6 +2938,12 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       return
     }
 
+    if (tool === 'questions') {
+      marqueeRef.current = { x: point.x, y: point.y, w: 0, h: 0 }
+      pointerRef.current = { mode: 'questions', origin: point }
+      return
+    }
+
     if (tool === 'eraser') {
       const target = [...elementsRef.current].reverse().find((element) => hitTest(element, point.x, point.y))
       if (target) remove(target.id)
@@ -3094,6 +3191,13 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       return
     }
 
+    if (pointer.mode === 'questions') {
+      const o = pointer.origin
+      marqueeRef.current = { x: Math.min(o.x, point.x), y: Math.min(o.y, point.y), w: Math.abs(point.x - o.x), h: Math.abs(point.y - o.y) }
+      scheduleRender()
+      return
+    }
+
     if (pointer.mode === 'marquee') {
       const o = pointer.origin
       const box = { x: Math.min(o.x, point.x), y: Math.min(o.y, point.y), w: Math.abs(point.x - o.x), h: Math.abs(point.y - o.y) }
@@ -3164,6 +3268,23 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
       recordUpdates(pointer.originals)
       if (phone) selectedRef.current = [] // no handles cluttering a phone screen
       bump()
+      return
+    }
+
+    if (pointer.mode === 'questions') {
+      let box = marqueeRef.current
+      marqueeRef.current = null
+      scheduleRender()
+      if (event?.type === 'pointercancel' || !box) return
+      const { scale } = viewRef.current
+      // A click instead of a drag: the whole picture or text under it.
+      if (box.w * scale < 8 && box.h * scale < 8) {
+        const under = [...elementsRef.current].reverse().find((item) => ['image', 'text', 'note'].includes(item.type) && hitTest(item, pointer.origin.x, pointer.origin.y))
+        if (!under) return
+        box = boundsOf(under)
+      }
+      pickTool('select')
+      questionsForArea(box)
       return
     }
 
@@ -4256,6 +4377,17 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
                 {railPop === 'audio' && <DriveAudioPicker load={loadDriveAudio} onPick={placeDriveAudio} onClose={() => setRailPop(null)} />}
               </div>
             )}
+            {onAssist && (
+              <button
+                className={`tool icon ${tool === 'questions' || assisting === 'material' ? 'active' : ''}`}
+                onClick={() => { pickTool(tool === 'questions' ? 'select' : 'questions'); setRailPop(null); scheduleRender(); bump() }}
+                disabled={Boolean(assisting) || !assistEnabled}
+                title={assistEnabled ? 'Questions: drag a box over a grammar rule or a word list to get speaking questions on it (Q)' : 'AI assistant is not configured'}
+                aria-label="Questions"
+              >
+                <BoardIcon name="questions" />
+              </button>
+            )}
             {onMistake && (
               <button
                 className={`tool icon ${mistakesOpen ? 'active' : ''}`}
@@ -4386,7 +4518,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
                     runAssist('questions')
                   }}
                   disabled={Boolean(assisting) || !assistEnabled}
-                  title={assistEnabled ? 'Make a practice question for each word' : 'AI assistant is not configured'}
+                  title={assistEnabled ? 'Practice questions: one for each word, or on the rule if the text is a rule' : 'AI assistant is not configured'}
                 >
                   {assisting === 'questions' ? 'Writing…' : 'Questions'}
                 </button>

@@ -173,7 +173,8 @@ export const api = {
   progress: (id = 'me') => request(`/stats/progress/${id}`),
 
   assistStatus: () => request('/assist/status'),
-  assist: (mode, words) => request('/assist', { method: 'POST', body: { mode, words } }),
+  // `material` (a rule or a word list read off the board) goes as one text, the other modes as a list of words.
+  assist: (mode, input) => request('/assist', { method: 'POST', body: mode === 'material' ? { mode, text: input } : { mode, words: input } }),
 
   getCall: (token) => request(`/calls/token/${token}`),
   iceServers: () => request('/calls/ice'),
