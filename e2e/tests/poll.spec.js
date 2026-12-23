@@ -28,7 +28,7 @@ test('a teacher runs a poll, a student on a phone votes, and both see the result
 
     await teacher.getByRole('button', { name: 'Poll', exact: true }).click()
     const start = teacher.getByRole('button', { name: 'Start poll' })
-    await teacher.getByLabel('Question').fill('Homework on Friday?')
+    await teacher.getByLabel('Question', { exact: true }).fill('Homework on Friday?')
     await teacher.getByLabel('Option 1', { exact: true }).fill('Yes')
     await expect(start).toBeDisabled()
     await teacher.getByLabel('Option 2', { exact: true }).fill('No')
