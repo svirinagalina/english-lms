@@ -11,6 +11,8 @@ import '@fontsource/mulish/latin-800.css'
 import '../styles/ielts.css'
 import { api } from '../api'
 import { parseDetails, formatCard } from '../utils/paymentDetails'
+import { COUNTRIES } from '../utils/countries'
+import { POPULAR, countryOf, phoneContact, phoneError, readPhone } from '../utils/phone'
 import LandingDemo from '../components/LandingDemo'
 import LandingFooter from '../components/LandingFooter'
 import HeroFlight from '../components/HeroFlight'
@@ -320,12 +322,17 @@ function Bullets({ items, className = '' }) {
   return <ul className={`iel-list ${className}`}>{items.map((t) => <li key={t}>{t}</li>)}</ul>
 }
 
+const EMPTY_REQUEST = { name: '', country: '', phone: '', telegram: '', email: '', comment: '', website: '' }
+const countryOption = (c) => <option key={c.id} value={c.id}>{c.name} +{c.code}</option>
+
 export default function Ielts() {
   const [menu, setMenu] = useState(false)
   const [slide, setSlide] = useState(0)
   const [platform, setPlatform] = useState(0)
-  const [form, setForm] = useState({ name: '', messenger: '', email: '', comment: '', website: '' })
+  const [form, setForm] = useState(EMPTY_REQUEST)
   const [state, setState] = useState({ busy: false, done: false, error: '' })
+  const [phoneWrong, setPhoneWrong] = useState('')
+  const phoneRef = useRef(null)
   const reviewsRef = useRef(null)
   const [buying, setBuying] = useState(false)
   const [paidSession, setPaidSession] = useState(() => new URLSearchParams(window.location.search).get('session_id'))
@@ -385,16 +392,28 @@ export default function Ielts() {
   const submit = async (event) => {
     event.preventDefault()
     if (state.busy) return
+    const wrong = phoneError(form.country, form.phone)
+    setPhoneWrong(wrong)
+    if (wrong) return phoneRef.current?.focus()
     setState({ busy: true, done: false, error: '' })
     try {
-      await api.sendLead({ source: ex.source, ...form })
+      const { name, email, comment, website } = form
+      await api.sendLead({ source: ex.source, name, email, comment, website, messenger: phoneContact(form.country, form.phone, form.telegram) })
       setState({ busy: false, done: true, error: '' })
-      setForm({ name: '', messenger: '', email: '', comment: '', website: '' })
+      setForm(EMPTY_REQUEST)
     } catch (err) {
       setState({ busy: false, done: false, error: err.message })
     }
   }
   const field = (key) => ({ value: form[key], onChange: (e) => setForm({ ...form, [key]: e.target.value }) })
+  // The country and the number are checked together; a whole number pasted
+  // with "+353" picks its country itself.
+  const changePhone = (patch) => {
+    const next = { ...form, ...patch }
+    if (patch.phone?.trim().startsWith('+') && !phoneError(next.country, next.phone)) next.country = readPhone(next.country, next.phone).country.id
+    setForm(next)
+    if (phoneWrong) setPhoneWrong(phoneError(next.country, next.phone))
+  }
 
   return (
     <div className="iel" ref={rootRef}>
@@ -618,7 +637,19 @@ export default function Ielts() {
           </div>
           <form className="iel-form" onSubmit={submit}>
             <label><span>Ваше имя</span><input required maxLength={100} autoComplete="name" {...field('name')} /></label>
-            <label><span>Мессенджер для связи</span><input maxLength={120} placeholder="Telegram или WhatsApp" {...field('messenger')} /></label>
+            <div className="iel-phone">
+              <label>
+                <span>Код страны</span>
+                <select required autoComplete="off" value={form.country} onChange={(e) => changePhone({ country: e.target.value })}>
+                  <option value="" disabled>Выберите страну</option>
+                  <optgroup label="Частые">{POPULAR.map((id) => countryOption(countryOf(id)))}</optgroup>
+                  <optgroup label="Все страны">{COUNTRIES.filter((c) => !POPULAR.includes(c.id)).map(countryOption)}</optgroup>
+                </select>
+              </label>
+              <label><span>Номер телефона</span><input ref={phoneRef} required type="tel" maxLength={30} autoComplete="tel" placeholder="WhatsApp, Telegram" aria-invalid={Boolean(phoneWrong)} aria-describedby={phoneWrong ? 'iel-phone-wrong' : undefined} value={form.phone} onChange={(e) => changePhone({ phone: e.target.value })} /></label>
+            </div>
+            {phoneWrong && <p className="iel-error" id="iel-phone-wrong" role="alert">{phoneWrong}</p>}
+            <label><span>Ник в Telegram, если есть</span><input maxLength={60} placeholder="@username" autoCapitalize="none" {...field('telegram')} /></label>
             <label><span>Ваш email</span><input type="email" maxLength={160} autoComplete="email" {...field('email')} /></label>
             <label><span>Ваш комментарий</span><textarea rows={3} maxLength={2000} {...field('comment')} /></label>
             <input className="iel-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" {...field('website')} />
