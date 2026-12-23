@@ -230,6 +230,7 @@ export const api = {
   studentHome: () => request('/classrooms/home'),
   listMistakes: (classroomId) => request(`/mistakes/classroom/${classroomId}`),
   addMistake: (classroomId, body) => request(`/mistakes/classroom/${classroomId}`, { method: 'POST', body }),
+  mistakeStudents: (id) => request(`/mistakes/${id}/students`),
   updateMistake: (id, body) => request(`/mistakes/${id}`, { method: 'PATCH', body }),
   deleteMistake: (id) => request(`/mistakes/${id}`, { method: 'DELETE' }),
   deleteMistakeByElement: (elementId) => request(`/mistakes/element/${elementId}`, { method: 'DELETE' }),

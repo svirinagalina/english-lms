@@ -1029,6 +1029,8 @@ button.play-word, button.play-word.small { padding: 0; }
 .notebook-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }
 .notebook-meta a { text-decoration: underline; }
 .notebook-edit { display: flex; flex-direction: column; gap: 6px; }
+.notebook-student { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.notebook-student select { flex: 1; min-width: 0; }
 .said-prompt { color: #fca5a5; }
 .notebook-row { border-color: rgba(252, 165, 165, 0.4); }
 

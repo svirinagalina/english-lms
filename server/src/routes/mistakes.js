@@ -99,15 +99,60 @@ mistakesRouter.post('/classroom/:id', async (req, res) => {
   promptFor(mistake).catch(() => {})
 })
 
+// Whose notebook an entry can be moved to: the same teacher's current
+// students, and the one it is with now.
+mistakesRouter.get('/:id/students', async (req, res) => {
+  if (req.user.role === 'STUDENT') return res.status(403).json({ error: 'Teachers only' })
+  const existing = await prisma.lessonMistake.findUnique({ where: { id: req.params.id } })
+  const classroom = existing && await accessibleClassroom(req.user, existing.classroomId)
+  if (!classroom) return res.status(404).json({ error: 'Not found' })
+  const links = await prisma.teacherStudent.findMany({ where: { teacherId: classroom.teacherId }, select: { studentId: true } })
+  const rooms = await prisma.classroom.findMany({
+    where: { schoolId: req.user.schoolId, teacherId: classroom.teacherId, OR: [{ id: classroom.id }, { studentId: { in: links.map((l) => l.studentId) } }] },
+    select: { id: true, student: { select: { name: true } } }
+  })
+  const students = []
+  for (const room of rooms) {
+    if (room.student && await accessibleClassroom(req.user, room.id)) students.push({ classroomId: room.id, name: room.student.name })
+  }
+  students.sort((a, b) => a.name.localeCompare(b.name))
+  res.json({ classroomId: classroom.id, students })
+})
+
+// Written down for the wrong student: the entry goes to the right one's
+// notebook, with its date. The drill count was the other student's, so it
+// starts again; the link to the board stays only if this student has it.
+async function moveTo(existing, classroom) {
+  const onTheirBoard = existing.boardId && await prisma.board.findFirst({
+    where: { id: existing.boardId, OR: [{ classroomId: classroom.id }, { sharedWith: { some: { id: classroom.id } } }] },
+    select: { id: true }
+  })
+  return {
+    classroomId: classroom.id,
+    studentId: classroom.studentId,
+    practicedCorrect: 0,
+    lastPracticedAt: null,
+    ...(onTheirBoard ? {} : { boardId: null, elementId: null })
+  }
+}
+
 mistakesRouter.patch('/:id', async (req, res) => {
   if (req.user.role === 'STUDENT') return res.status(403).json({ error: 'Teachers only' })
   const existing = await prisma.lessonMistake.findUnique({ where: { id: req.params.id } })
   if (!existing || !(await accessibleClassroom(req.user, existing.classroomId))) return res.status(404).json({ error: 'Not found' })
-  const parsed = mistakeSchema.pick({ said: true, correct: true }).safeParse(req.body)
+  const parsed = mistakeSchema.pick({ said: true, correct: true }).extend({ classroomId: z.string().max(64).optional() }).safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'What the student said is needed' })
-  const { said, correct } = parsed.data
-  const topics = await topicsFor(said, correct)
-  const mistake = await prisma.lessonMistake.update({ where: { id: existing.id }, data: { said, correct, topics, prompt: null } })
+  const { said, correct, classroomId } = parsed.data
+  let moved = {}
+  if (classroomId && classroomId !== existing.classroomId) {
+    const classroom = await accessibleClassroom(req.user, classroomId)
+    if (!classroom || !classroom.studentId) return res.status(404).json({ error: 'Student not found' })
+    moved = await moveTo(existing, classroom)
+  }
+  // Only the student changed: the topic and the drill task still fit.
+  const sameText = said === existing.said && correct === existing.correct
+  const text = sameText ? {} : { said, correct, topics: await topicsFor(said, correct), prompt: null }
+  const mistake = await prisma.lessonMistake.update({ where: { id: existing.id }, data: { ...text, ...moved } })
   res.json({ mistake: view(mistake) })
   promptFor(mistake).catch(() => {})
 })

@@ -2744,8 +2744,12 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     const x = Math.max(8, Math.min(b.x * v.scale + v.x, rect.width - 360))
     const y = Math.max(8, Math.min((b.y + b.h) * v.scale + v.y + 8, rect.height - 190))
     selectedRef.current = [element.id]
-    setMistakeEdit({ element, ...mistakeNoteParts(element.text), x, y, busy: false, error: '' })
+    setMistakeEdit({ element, ...mistakeNoteParts(element.text), x, y, busy: false, error: '', students: [], classroomId: '' })
     scheduleRender()
+    // Whose notebook it is in, to move it if it was written for the wrong one.
+    api.mistakeStudents(element.mistakeId).then(({ classroomId, students }) => {
+      setMistakeEdit((current) => (current?.element.id === element.id ? { ...current, students, classroomId, wasFor: classroomId } : current))
+    }).catch(() => {})
   }
   const saveMistakeEdit = async (event) => {
     event.preventDefault()
@@ -2757,21 +2761,22 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
     setMistakeEdit({ ...edit, busy: true, error: '' })
     try {
       const before = elementsRef.current.find((item) => item.id === edit.element.id) ?? edit.element
+      const moved = Boolean(edit.classroomId) && edit.classroomId !== edit.wasFor
       let mistake
       try {
-        ({ mistake } = await api.updateMistake(before.mistakeId, { said, correct }))
+        ({ mistake } = await api.updateMistake(before.mistakeId, { said, correct, classroomId: moved ? edit.classroomId : undefined }))
       } catch (err) {
         // The notebook entry is gone (deleted from the notebook, or the note
         // came back some way that did not write it again): write a new one.
         if (err.status !== 404 || !onMistake) throw err
         ;({ mistake } = await onMistake({ said, correct, elementId: before.id }, target ?? undefined))
       }
-      const after = { ...before, mistakeId: mistake.id, text: mistakeNoteText(said, correct, mistake.labels ?? []) }
+      const after = { ...before, mistakeId: mistake.id, text: mistakeNoteText(said, correct, mistake.labels ?? []), ...(moved ? { fill: mistakeFill(edit.classroomId) } : {}) }
       replaceRaw(after)
       record({ type: 'update', before: structuredClone(before), after: structuredClone(after) })
       scheduleRender()
       setMistakeEdit(null)
-      showToast('Mistake updated on the board and in the notebook')
+      showToast(moved ? `Mistake moved to ${edit.students.find((s) => s.classroomId === edit.classroomId)?.name}'s notebook` : 'Mistake updated on the board and in the notebook')
     } catch (err) {
       setMistakeEdit((current) => current && { ...current, busy: false, error: err.message })
     }
@@ -4267,6 +4272,14 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
             <div className="muted small-hint">Changes the note here and the entry in the student’s notebook</div>
             <input autoFocus value={mistakeEdit.said} placeholder="What the student said" onChange={(e) => setMistakeEdit({ ...mistakeEdit, said: e.target.value })} />
             <input value={mistakeEdit.correct} placeholder="How it should be" onChange={(e) => setMistakeEdit({ ...mistakeEdit, correct: e.target.value })} />
+            {mistakeEdit.students.length > 1 && (
+              <label className="mistakes-target">
+                <span className="muted">Student</span>
+                <select className="tool" value={mistakeEdit.classroomId} onChange={(e) => setMistakeEdit({ ...mistakeEdit, classroomId: e.target.value })}>
+                  {mistakeEdit.students.map((s) => <option key={s.classroomId} value={s.classroomId}>{s.name}</option>)}
+                </select>
+              </label>
+            )}
             {mistakeEdit.error && <div className="error">{mistakeEdit.error}</div>}
             <div className="row-actions">
               <button type="submit" disabled={mistakeEdit.busy}>{mistakeEdit.busy ? 'Saving…' : 'Save'}</button>

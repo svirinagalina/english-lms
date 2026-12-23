@@ -71,6 +71,45 @@ test("a colleague cannot add a mistake to another teacher's student", async () =
   assert.equal(await prisma.lessonMistake.count({ where: { classroomId: school.rooms.student.id } }), 1)
 })
 
+test('a teacher moves a mistake to another of their students, and nobody else does', async () => {
+  const { teacher, student2 } = school.people
+  const from = school.rooms.student
+  await prisma.teacherStudent.create({ data: { teacherId: teacher.id, studentId: student2.id } })
+  const to = await prisma.classroom.create({ data: { teacherId: teacher.id, studentId: student2.id, schoolId: teacher.schoolId } })
+  const board = await prisma.board.create({ data: { title: 'Private', classroomId: from.id } })
+  const text = { said: 'I am agree', correct: 'I agree' }
+  const row = await prisma.lessonMistake.create({
+    data: { ...text, topics: ['kept'], prompt: 'Я согласен', practicedCorrect: 2, classroomId: from.id, studentId: from.studentId, teacherId: teacher.id, boardId: board.id, elementId: 'note-1' }
+  })
+  const url = `/api/mistakes/${row.id}`
+
+  const list = await as.teacher.get(`${url}/students`)
+  assert.equal(list.body.classroomId, from.id)
+  assert.deepEqual(list.body.students.map((s) => s.classroomId).sort(), [from.id, to.id].sort())
+  assert.equal((await as.teacher2.get(`${url}/students`)).status, 404)
+  assert.equal((await as.student.get(`${url}/students`)).status, 403)
+
+  // Not into a colleague's cabinet or another school, nor by a colleague.
+  for (const room of [school.rooms.student2, school.rooms.studentB]) {
+    assert.equal((await as.teacher.patch(url, { ...text, classroomId: room.id })).status, 404)
+  }
+  assert.equal((await as.teacher2.patch(url, { ...text, classroomId: school.rooms.student2.id })).status, 404)
+  assert.equal((await prisma.lessonMistake.findUnique({ where: { id: row.id } })).classroomId, from.id)
+
+  assert.equal((await as.teacher.patch(url, { ...text, classroomId: to.id })).status, 200)
+  const moved = await prisma.lessonMistake.findUnique({ where: { id: row.id } })
+  assert.equal(moved.studentId, student2.id)
+  assert.equal(moved.classroomId, to.id)
+  assert.equal(moved.practicedCorrect, 0)
+  assert.equal(moved.boardId, null) // the other student's board
+  assert.equal(moved.prompt, 'Я согласен')
+  assert.deepEqual(moved.topics, ['kept'])
+  assert.deepEqual(moved.createdAt, row.createdAt)
+  const has = async (who, room) => (await as[who].get(`/api/mistakes/classroom/${room.id}`)).body.mistakes.some((m) => m.id === row.id)
+  assert.equal(await has('student', from), false)
+  assert.equal(await has('student2', to), true)
+})
+
 // --- Homework documents -------------------------------------------------------
 
 test('homework documents open for the teacher and the student of that cabinet only', async () => {

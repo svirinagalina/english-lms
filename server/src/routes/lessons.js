@@ -32,8 +32,9 @@ lessonsRouter.get('/classroom/:id/summaries', async (req, res) => {
     orderBy: { createdAt: 'desc' },
     take: 30
   })
+  // An entry moved to another student's notebook leaves this one's summaries.
   const ids = [...new Set(summaries.flatMap((s) => s.mistakeIds))]
-  const mistakes = ids.length ? await prisma.lessonMistake.findMany({ where: { id: { in: ids } } }) : []
+  const mistakes = ids.length ? await prisma.lessonMistake.findMany({ where: { id: { in: ids }, classroomId: classroom.id } }) : []
   const byId = new Map(mistakes.map((m) => [m.id, m]))
   // Sessions without a summary yet (older ones, or one still running).
   const covered = new Set(summaries.map((s) => s.sessionId))
