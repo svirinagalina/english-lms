@@ -29,9 +29,9 @@ const cleanEmail = (email) => String(email ?? '').trim().toLowerCase()
 const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
 // Open to this person? Staff have every course, and so does the free week.
-// A student with a teacher (`free` = false) has every course until the
-// administrator assigns some: then just those, for as long as they have the
-// teacher, whatever the date (Galina, 2026-12-24). Anyone else needs a
+// A student with a teacher (`free` = false): every course or just the assigned
+// ones, as the administrator chose (`allCourses`, see assignedOnly) — for as
+// long as they have the teacher, whatever the date (Galina, 2026-12-24). Anyone else needs a
 // purchased or assigned course that hasn't ended.
 export async function canOpenCourse(user, courseId) {
   if (user.role !== 'STUDENT') return true
@@ -47,8 +47,9 @@ export async function canOpenCourse(user, courseId) {
 // The courses a student with a teacher is limited to; null = no limit.
 export async function assignedOnly(user) {
   if (user.role !== 'STUDENT' || user.free) return null
-  const rows = await prisma.courseAccess.findMany({ where: { userId: user.id }, select: { courseId: true } })
-  return rows.length ? new Set(rows.map((r) => r.courseId)) : null
+  const { allCourses, courseAccess } = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { allCourses: true, courseAccess: { select: { courseId: true } } } })
+  if (allCourses || (allCourses === null && !courseAccess.length)) return null
+  return new Set(courseAccess.map((r) => r.courseId))
 }
 
 // The whole platform is open with a course, until the last of their courses
@@ -398,7 +399,9 @@ courseSalesRouter.post('/orders/:orderId/dismiss', async (req, res) => {
 courseSalesRouter.delete('/access/:userId', async (req, res) => {
   const course = await ownCourse(req, res)
   if (!course) return
-  await prisma.courseAccess.deleteMany({ where: { courseId: course.id, userId: req.params.userId } })
+  const { count } = await prisma.courseAccess.deleteMany({ where: { courseId: course.id, userId: req.params.userId } })
+  // Closing the last one must not open every course to a student with a teacher.
+  if (count) await prisma.user.updateMany({ where: { id: req.params.userId, allCourses: null }, data: { allCourses: false } })
   await refreshCourseUntil(req.params.userId)
   res.json({ ok: true })
 })

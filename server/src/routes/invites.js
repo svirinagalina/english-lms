@@ -27,7 +27,10 @@ const inviteSchema = z.object({
   // Courses opened with the account (administrator only), and "no teacher":
   // someone who bought a course only. Their access is those courses.
   courseIds: z.array(z.string()).max(50).optional(),
-  noTeacher: z.boolean().optional()
+  noTeacher: z.boolean().optional(),
+  // With a teacher: every course, or only courseIds (maybe none). The People
+  // form always says; left out = as it was before the choice.
+  allCourses: z.boolean().optional()
 })
 
 // The invitation's courses, opened inside the accepting transaction. One
@@ -53,6 +56,7 @@ const inviteView = (invite, origin) => ({
   acceptedAt: invite.acceptedAt,
   courseIds: invite.courseIds,
   noTeacher: invite.noTeacher,
+  allCourses: invite.allCourses,
   teacher: invite.invitedBy && !invite.noTeacher ? { id: invite.invitedBy.id, name: invite.invitedBy.name } : undefined,
   viaTelegram: invite.viaTelegram,
   telegram: invite.telegram,
@@ -115,7 +119,7 @@ invitesRouter.post('/token/:token/accept', async (req, res) => {
   // The trial-link account takes the email and the password.
   if (invite.userId) {
     const user = await prisma.$transaction(async (tx) => {
-      const updated = await tx.user.update({ where: { id: invite.userId }, data: { email: invite.email, passwordHash, viaLink: false, offline: false, free: false, leftTeacherAt: null } })
+      const updated = await tx.user.update({ where: { id: invite.userId }, data: { email: invite.email, passwordHash, viaLink: false, offline: false, free: false, leftTeacherAt: null, ...(invite.allCourses !== null ? { allCourses: invite.allCourses } : {}) } })
       await tx.teacherStudent.upsert({ where: { teacherId_studentId: { teacherId: invite.invitedById, studentId: updated.id } }, create: { teacherId: invite.invitedById, studentId: updated.id }, update: {} })
       await openInvited(tx, invite, updated.id)
       await tx.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } })
@@ -138,6 +142,7 @@ invitesRouter.post('/token/:token/accept', async (req, res) => {
         role: invite.role,
         // Nobody teaches them: only what their courses open (plans.js).
         free: invite.noTeacher,
+        allCourses: invite.allCourses,
         schoolId: invite.schoolId
       }
     })
@@ -207,7 +212,7 @@ invitesRouter.post('/', requireRole('OWNER', 'TEACHER'), async (req, res) => {
     return res.status(403).json({ error: 'Only the school owner can invite teachers' })
   }
   // Courses are opened by whoever may link a student to any teacher.
-  if ((courseIds.length || noTeacher) && !isAdmin(req.user)) return res.status(403).json({ error: 'Only the administrator can assign courses' })
+  if ((courseIds.length || noTeacher || parsed.data.allCourses !== undefined) && !isAdmin(req.user)) return res.status(403).json({ error: 'Only the administrator can assign courses' })
   if ((courseIds.length || noTeacher) && role !== 'STUDENT') return res.status(400).json({ error: 'Courses are for students' })
   if (noTeacher && userId) return res.status(400).json({ error: 'This student already has a teacher' })
   if (noTeacher && !courseIds.length) return res.status(400).json({ error: 'Pick a course: a student without a teacher gets only the courses you open' })
@@ -260,6 +265,8 @@ invitesRouter.post('/', requireRole('OWNER', 'TEACHER'), async (req, res) => {
       userId: trialAccount?.id ?? null,
       courseIds,
       noTeacher,
+      // Ticked courses mean just those, now or once they get a teacher.
+      allCourses: courseIds.length || noTeacher ? false : parsed.data.allCourses ?? null,
       viaTelegram: Boolean(telegram),
       telegram: telegram ? `@${telegram.replace(/^@/, '')}` : null
     },

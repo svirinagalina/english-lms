@@ -97,7 +97,35 @@ test('an invitation without courses is as before', async () => {
   assert.equal(await isOpen(c, ielts), false)
   assert.equal(await isOpen(c, toefl), true)
   await owner.delete(`/api/courses/${toefl.id}/sales/access/${id}`)
+  assert.equal(await isOpen(c, ielts), false) // closing the last one doesn't open the rest
+  assert.deepEqual((await c.get('/api/courses')).body, [])
+  // Every course, and back.
+  assert.equal((await owner.put(`/api/users/${id}/all-courses`, { all: true })).status, 200)
   assert.equal(await isOpen(c, ielts), true)
+  assert.equal((await c.put(`/api/users/${id}/all-courses`, { all: true })).status, 403)
+  const teacher = await signedIn(server.base, people.teacher)
+  assert.equal((await teacher.put(`/api/users/${id}/all-courses`, { all: true })).status, 403)
+  await owner.post(`/api/users/${id}/courses`, { courseIds: [toefl.id] })
+  assert.equal(await isOpen(c, ielts), false)
+  assert.equal(await isOpen(c, toefl), true)
+})
+
+test('invited to a teacher from People: no courses unless ticked, or all of them', async () => {
+  const none = await accept(await invite(owner, { email: 'none@test.com', teacherId: people.teacher.id, allCourses: false }))
+  assert.equal(await isOpen(none.c, general), false)
+  assert.equal(await lesson(none.c, general), 403)
+  const { user } = (await none.c.get('/api/auth/me')).body
+  assert.equal(user.free, false)
+  assert.equal(user.access.practice, true) // the platform itself is open with a teacher
+  const all = await accept(await invite(owner, { email: 'all@test.com', teacherId: people.teacher.id, allCourses: true }))
+  assert.equal(await isOpen(all.c, ielts), true)
+  const teacher = await signedIn(server.base, people.teacher)
+  assert.equal((await invite(teacher, { email: 'tt@test.com', allCourses: true })).status, 403)
+  // A course only, a teacher later: still just that course.
+  const later = await accept(await invite(owner, { email: 'later@test.com', noTeacher: true, courseIds: [general.id] }))
+  await owner.post('/api/users/links', { teacherId: people.teacher.id, studentId: later.id })
+  assert.equal(await isOpen(later.c, general), true)
+  assert.equal(await isOpen(later.c, ielts), false)
 })
 
 test('a course for a student already here; People shows it', async () => {

@@ -149,6 +149,7 @@ export function client(base) {
     get: (url) => call('GET', url),
     post: (url, body) => call('POST', url, body ?? {}),
     patch: (url, body) => call('PATCH', url, body ?? {}),
+    put: (url, body) => call('PUT', url, body ?? {}),
     delete: (url) => call('DELETE', url),
     login: async (email, password = PASSWORD) => call('POST', '/api/auth/login', { email, password }),
     setCookie: (value) => { cookie = value }

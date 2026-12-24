@@ -36,6 +36,8 @@ const personView = (user) => ({
   trialRequestNote: user.trialRequestNote,
   // Studied with a teacher until then; now on the free plan.
   leftTeacherAt: user.leftTeacherAt,
+  // With a teacher: every course (true), the assigned ones (false), or not chosen (null).
+  allCourses: user.allCourses,
   plan: user.plan && user.planUntil && new Date(user.planUntil) > new Date() ? { id: user.plan, until: user.planUntil, source: user.planSource } : null,
   contact: [user.messenger, user.phone].filter(Boolean).join(' · ') || null,
   teachers: user.studentLinks?.map((link) => ({ id: link.teacher.id, name: link.teacher.name })),
@@ -50,7 +52,7 @@ const personView = (user) => ({
 const SELECT = {
   id: true, name: true, email: true, username: true, role: true, createdAt: true,
   priceAmount: true, priceCurrency: true, paymentLink: true, paidUntil: true,
-  free: true, viaLink: true, offline: true, trialRequestedAt: true, trialRequestNote: true, leftTeacherAt: true, messenger: true, phone: true,
+  free: true, viaLink: true, offline: true, trialRequestedAt: true, trialRequestNote: true, leftTeacherAt: true, allCourses: true, messenger: true, phone: true,
   studentLinks: { include: { teacher: { select: { id: true, name: true } } } },
   teacherLinks: { include: { student: { select: { id: true, name: true } } } },
   studentClassrooms: { select: { id: true, teacherId: true, _count: { select: { sessions: true, boards: true, sharedBoards: true } } } }
@@ -276,12 +278,23 @@ usersRouter.post('/:id/courses', requireRole('OWNER'), async (req, res) => {
   if (!courses) return res.status(404).json({ error: 'Course not found' })
   const before = new Map((await coursesOf([student.id])).get(student.id)?.map((c) => [c.id, c.until]) ?? [])
   const opened = await assignCourses(prisma, student.id, courses)
+  // Picking courses means just those (no more «every course»).
+  await prisma.user.update({ where: { id: student.id }, data: { allCourses: false } })
   await refreshCourseUntil(student.id)
   // A letter only about what wasn't open already.
   for (const item of opened) {
     if (!(before.get(item.course.id) > new Date())) await tellCourseOpened(student, item).catch((error) => console.warn('[course] letter', error.message))
   }
   res.status(201).json({ courses: (await coursesOf([student.id])).get(student.id) ?? [] })
+})
+
+// Every course while they have a teacher, or only the assigned ones.
+usersRouter.put('/:id/all-courses', requireRole('OWNER'), async (req, res) => {
+  if (typeof req.body?.all !== 'boolean') return res.status(400).json({ error: 'all must be true or false' })
+  const student = await prisma.user.findFirst({ where: { id: req.params.id, schoolId: req.user.schoolId, role: 'STUDENT' } })
+  if (!student || !(await maySeeStudent(req.user, student.id))) return res.status(404).json({ error: 'Student not found' })
+  await prisma.user.update({ where: { id: student.id }, data: { allCourses: req.body.all } })
+  res.json({ ok: true })
 })
 
 // Taking a teacher away from a student. Nothing is deleted: the old cabinet

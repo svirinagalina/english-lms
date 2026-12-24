@@ -14,7 +14,7 @@ import { CourseEditor, CoursePicker, flatCourses } from '../components/StudentCo
 const NO_TEACHER = 'none'
 
 function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = [], courses = [] }) {
-  const [form, setForm] = useState({ name: '', email: '', telegram: '', teacherId: currentUserId })
+  const [form, setForm] = useState({ name: '', email: '', telegram: '', teacherId: '' })
   // A student without email is invited by their Telegram: the link is sent
   // there by hand, and they pick a login instead.
   const [byTelegram, setByTelegram] = useState(false)
@@ -23,13 +23,14 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
   const [noInvite, setNoInvite] = useState(false)
   // Courses opened together with the account.
   const [picked, setPicked] = useState([])
+  const [all, setAll] = useState(false)
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // A student from a trial (no email yet) is invited as that same account:
   // their board and history stay, and no second account appears.
   const [trial, setTrial] = useState(null)
-  const fromTrial = role === 'STUDENT' ? trialStudents.filter((s) => s.teachers?.some((t) => t.id === form.teacherId)) : []
+  const fromTrial = role === 'STUDENT' ? trialStudents.filter((s) => s.teachers?.some((t) => !form.teacherId || t.id === form.teacherId)) : []
 
   // Bought a course only: linked to nobody, sees just what is ticked.
   const noTeacher = role === 'STUDENT' && form.teacherId === NO_TEACHER
@@ -51,10 +52,11 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
         ...(byTelegram && !trial ? { telegram: form.telegram } : { email: form.email }),
         role,
         ...(trial ? { userId: trial.id, teacherId: form.teacherId } : role === 'STUDENT' ? (noTeacher ? { noTeacher: true } : { teacherId: form.teacherId }) : {}),
-        ...(withCourses && picked.length ? { courseIds: picked } : {})
+        ...(withCourses ? { ...(picked.length ? { courseIds: picked } : {}), allCourses: all && !noTeacher } : {})
       })
       setPicked([])
-      setForm({ name: '', email: '', telegram: '', teacherId: currentUserId })
+      setAll(false)
+      setForm({ name: '', email: '', telegram: '', teacherId: '' })
       setTrial(null)
       onInvited(result)
     } catch (err) {
@@ -74,9 +76,9 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
       )}
       {fromTrial.length > 0 && !trial && !noInvite && (
         <div className="muted" style={{ width: '100%' }}>
-          Ученики этого учителя ещё без почты (с пробного урока или добавленные без приглашения) — если приглашаете одного из них, выберите его:{' '}
+          Ученики {form.teacherId ? 'этого учителя ' : ''}ещё без почты (с пробного урока или добавленные без приглашения) — если приглашаете одного из них, выберите его:{' '}
           {fromTrial.map((s) => (
-            <button key={s.id} type="button" className="ghost" style={{ margin: '4px 6px 0 0' }} onClick={() => setTrial(s)}>
+            <button key={s.id} type="button" className="ghost" style={{ margin: '4px 6px 0 0' }} onClick={() => { setTrial(s); setForm({ ...form, teacherId: form.teacherId || s.teachers[0].id }) }}>
               {s.name} · {s.offline ? 'без приглашения' : `пробный ${new Date(s.createdAt).toLocaleDateString()}`}
             </button>
           ))}
@@ -97,7 +99,7 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
         />
       )}
       {role === 'STUDENT' && !trial && (
-        <select value={noInvite ? 'none' : byTelegram ? 'telegram' : 'email'} onChange={(e) => { setByTelegram(e.target.value === 'telegram'); setNoInvite(e.target.value === 'none'); if (e.target.value === 'none' && noTeacher) setForm({ ...form, teacherId: currentUserId }) }} style={{ flex: '0 0 auto', width: 'auto' }} title="Как связаться с учеником">
+        <select value={noInvite ? 'none' : byTelegram ? 'telegram' : 'email'} onChange={(e) => { setByTelegram(e.target.value === 'telegram'); setNoInvite(e.target.value === 'none'); if (e.target.value === 'none' && noTeacher) setForm({ ...form, teacherId: '' }) }} style={{ flex: '0 0 auto', width: 'auto' }} title="Как связаться с учеником">
           <option value="email">Email</option>
           <option value="telegram">Telegram</option>
           <option value="none">Без приглашения — только учёт уроков</option>
@@ -124,9 +126,11 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
       {role === 'STUDENT' && teachers.length > 0 && (
         <select
           value={form.teacherId}
-          onChange={(e) => setForm({ ...form, teacherId: e.target.value })}
+          onChange={(e) => { setForm({ ...form, teacherId: e.target.value }); if (e.target.value === NO_TEACHER) setAll(false) }}
+          required
           title="Which teacher this student will study with"
         >
+          <option value="" disabled>Choose a teacher…</option>
           {teachers.map((teacher) => (
             <option key={teacher.id} value={teacher.id}>
               {teacher.name}{teacher.id === currentUserId ? ' (me)' : ''}
@@ -138,9 +142,9 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
       {withCourses && (
         <div style={{ width: '100%' }}>
           <div className="muted">
-            {noTeacher ? 'Courses to open — the others stay closed:' : 'Courses to open (optional) — tick some and the student sees only those; tick none and every course is open while they have a teacher:'}
+            {noTeacher ? 'Courses to open — the others stay closed:' : 'Courses to open — the student sees only the ticked ones. Nothing ticked: lessons with the teacher, no courses.'}
           </div>
-          <CoursePicker courses={courses} picked={picked} onChange={(ids) => { setPicked(ids); setError('') }} />
+          <CoursePicker courses={courses} picked={picked} onChange={(ids) => { setPicked(ids); setError('') }} all={all} onAll={noTeacher ? undefined : setAll} />
         </div>
       )}
       <button type="submit" disabled={busy}>
@@ -711,7 +715,7 @@ export default function People() {
 
       <Panel id="people:invite-student" title="Invite a student" defaultOpen>
         <p className="muted" style={{ marginBottom: 10 }}>
-          The student is linked to the teacher you pick and will see that teacher's lessons. Someone who bought only a course: pick «No teacher — course only» and tick the course.
+          With a teacher: pick who they study with. Bought only a course: pick «No teacher — course only» and tick the course.
         </p>
         <InviteForm role="STUDENT" teachers={teachers} currentUserId={user.id} onInvited={handleInvited} trialStudents={people.filter((p) => p.role === 'STUDENT' && (p.viaLink || p.offline))} courses={courses} />
       </Panel>
@@ -734,6 +738,7 @@ export default function People() {
                       {invite.viaTelegram ? `Telegram ${invite.telegram ?? ''}` : invite.email} · {invite.role.toLowerCase()}
                       {invite.teacher && ` · with ${invite.teacher.name}`}
                       {invite.noTeacher && ' · no teacher'}
+                      {invite.allCourses && ' · all courses'}
                       {invite.courseIds?.length > 0 && ` · courses: ${invite.courseIds.map(courseTitle).filter(Boolean).join(', ')}`}
                     </div>
                   </div>

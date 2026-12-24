@@ -279,6 +279,7 @@ export const api = {
   grantCourse: (id, body) => request(`/courses/${id}/sales/grant`, { method: 'POST', body }),
   dismissCourseOrder: (id, orderId) => request(`/courses/${id}/sales/orders/${orderId}/dismiss`, { method: 'POST' }),
   assignCourses: (userId, courseIds) => request(`/users/${userId}/courses`, { method: 'POST', body: { courseIds } }),
+  setAllCourses: (userId, all) => request(`/users/${userId}/all-courses`, { method: 'PUT', body: { all } }),
   revokeCourse: (id, userId) => request(`/courses/${id}/sales/access/${userId}`, { method: 'DELETE' }),
   listLeads: () => request('/leads'),
   trackSection: (section) => request('/activity', { method: 'POST', body: { section } }),

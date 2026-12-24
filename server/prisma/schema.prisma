@@ -150,6 +150,9 @@ model User {
   // Had a teacher and no longer does: the platform closed then (plans.js →
   // closeWithoutTeacher). Such an account is never cleaned up by itself.
   leftTeacherAt        DateTime?
+  // With a teacher: true = every course, false = only the assigned ones, null =
+  // from before the choice existed (assigned ones if any, else every course).
+  allCourses           Boolean?
   stripeCustomerId     String?
   stripeSubscriptionId String?
 
@@ -402,6 +405,7 @@ model Invite {
   // (their term starts then). noTeacher: bought a course only, linked to nobody.
   courseIds   String[] @default([])
   noTeacher   Boolean  @default(false)
+  allCourses  Boolean? // see User.allCourses
 
   schoolId String
   school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
