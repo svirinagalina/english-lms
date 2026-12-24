@@ -3,6 +3,7 @@ import { prisma } from '../db.js'
 import { requireAuth, requireRole } from '../auth.js'
 import { canOpenCourse, assignedOnly, courseSalesRouter } from '../coursePurchases.js'
 import { onTrialWeek } from '../plans.js'
+import { recordOpened, recordChecked } from '../courseStats.js'
 import { assistantEnabled, judgeWriting } from '../assistant.js'
 
 // Courses: self-paced learning modules (IELTS, FCE, etc), organized by
@@ -42,7 +43,32 @@ coursesRouter.post('/blocks/:id/check', async (req, res) => {
     if (writingVerdicts.size > 5000) writingVerdicts.clear()
     writingVerdicts.set(key, verdict)
   }
+  if (req.user.role === 'STUDENT') await recordChecked(req.user.id, block.lessonId, block.id, verdict.correct ? 1 : 0, 1).catch(() => {})
   res.json(verdict)
+})
+
+// POST /api/courses/activity — a student opened a lesson ({ lessonId }) or
+// checked an exercise ({ itemId, correct, total }), for the activity page.
+// TOEFL sets and AI-checked writing save themselves.
+coursesRouter.post('/activity', async (req, res) => {
+  if (req.user.role !== 'STUDENT') return res.json({ ok: true })
+  const { lessonId, itemId, correct, total } = req.body ?? {}
+  if (itemId !== undefined && !(typeof itemId === 'string' && Number.isInteger(correct) && Number.isInteger(total) && correct >= 0 && total >= 1 && correct <= total && total <= 500)) {
+    return res.status(400).json({ error: 'Wrong result' })
+  }
+  if (itemId === undefined && typeof lessonId !== 'string') return res.status(400).json({ error: 'No lesson' })
+  const lesson = await prisma.courseLesson.findFirst({
+    where: {
+      course: { skillset: { schoolId: req.user.schoolId } },
+      ...(itemId === undefined ? { id: lessonId } : { OR: [{ blocks: { some: { id: itemId } } }, { exercises: { some: { id: itemId } } }] })
+    },
+    select: { id: true, courseId: true }
+  })
+  if (!lesson) return res.status(404).json({ error: 'Lesson not found' })
+  if (!(await canOpenCourse(req.user, lesson.courseId))) return res.status(403).json({ error: 'This course is not open' })
+  if (itemId === undefined) await recordOpened(req.user.id, lesson.id)
+  else await recordChecked(req.user.id, lesson.id, itemId, correct, total)
+  res.json({ ok: true })
 })
 
 // GET /api/courses — list skillsets with their courses, for this school

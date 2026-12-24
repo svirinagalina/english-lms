@@ -294,6 +294,7 @@ export default function People() {
   const [teachers, setTeachers] = useState([])
   const [leads, setLeads] = useState([])
   const [activity, setActivity] = useState([])
+  const [courseWork, setCourseWork] = useState([])
   const [trialReports, setTrialReports] = useState([])
   const [funnel, setFunnel] = useState([])
   const [contacts, setContacts] = useState([])
@@ -344,6 +345,7 @@ export default function People() {
     api.listSkillsets().then((skillsets) => setCourses(flatCourses(skillsets))).catch(() => {})
     api.listLeads().then(({ leads }) => setLeads(leads)).catch(() => {})
     api.activityPeople().then(({ people }) => setActivity(people)).catch(() => {})
+    api.activityCourses().then(({ people }) => setCourseWork(people)).catch(() => {})
     api.allTrialReports().then(({ reports }) => setTrialReports(reports)).catch(() => {})
     api.trialFunnel().then(({ trials }) => setFunnel(trials)).catch(() => {})
     if (['OWNER', 'PARTNER'].includes(user.role)) api.trialContacts().then(({ contacts }) => setContacts(contacts)).catch(() => {})
@@ -820,6 +822,27 @@ export default function People() {
                   <div className="muted">last seen {p.lastSeenAt ? new Date(p.lastSeenAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not recorded yet'} · {p.activeDays30} active {p.activeDays30 === 1 ? 'day' : 'days'} in 30</div>
                 </div>
                 <button className="ghost" onClick={() => navigate(`/people/${p.id}/activity`)}>Activity</button>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+
+      {user.role === 'OWNER' && courseWork.length > 0 && (
+        <Panel id="people:course-work" title="Work in courses" count={courseWork.length} hint="on their own, without the teacher">
+          <p className="muted">Days are counted from 6 October 2026, exercises from 24 December (TOEFL from the start). A day is «on their own» when they were in the courses outside a lesson on the platform.</p>
+          <div className="list">
+            {courseWork.map((p) => (
+              <div key={p.id} className="row">
+                <div>
+                  <PersonLink id={p.id} name={p.name} /> <span className="muted">· last {new Date(p.lastAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span>
+                  <div className="muted">
+                    {p.daysAlone} {p.daysAlone === 1 ? 'day' : 'days'} on their own of {p.days} in the courses
+                    {p.alone.done > 0 && ` · ${p.alone.done} ${p.alone.done === 1 ? 'exercise' : 'exercises'}`}{p.alone.accuracy != null && `, ${p.alone.accuracy}% right`}
+                  </div>
+                  {p.courses.length > 0 && <div className="muted">{p.courses.join(' · ')}</div>}
+                </div>
+                <button className="ghost" onClick={() => navigate(`/people/${p.id}/activity`)}>By course and day</button>
               </div>
             ))}
           </div>

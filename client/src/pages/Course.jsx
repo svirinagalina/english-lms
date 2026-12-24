@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
 import { AnswerKeyContext, AnswerKeySwitchContext, useAnswerKey } from '../utils/answerKey'
+import { CourseRecordContext, useCourseRecord } from '../utils/courseRecord'
 import Panel from '../components/Panel'
 import { api } from '../api'
 import Nav from '../components/Nav'
@@ -190,6 +191,7 @@ function TtsScriptBlock({ payload }) {
 
 function Exercise({ exercise }) {
   const { payload } = exercise
+  const record = useCourseRecord()
   const key = useAnswerKey()
   const [selected, setSelected] = useState(null)
   const [answer, setAnswer] = useState('')
@@ -199,6 +201,8 @@ function Exercise({ exercise }) {
   const correct = payload.options
     ? selected === payload.correctAnswer
     : norm(answer) === norm(payload.answer) || (payload.alternatives ?? []).some((a) => norm(a) === norm(answer))
+
+  const check = () => { setChecked(true); record?.(exercise.id, correct ? 1 : 0, 1) }
 
   if (payload.options) {
     return (
@@ -221,7 +225,7 @@ function Exercise({ exercise }) {
           })}
         </div>
         {!checked ? (
-          <button className="ghost" disabled={!selected} onClick={() => setChecked(true)}>Check</button>
+          <button className="ghost" disabled={!selected} onClick={check}>Check</button>
         ) : (
           <div className={`course-feedback ${correct ? 'ok' : 'bad'}`}>{correct ? 'Correct!' : `Correct answer: ${payload.correctAnswer}`}</div>
         )}
@@ -235,7 +239,7 @@ function Exercise({ exercise }) {
       <div className="row-actions">
         <input value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={checked} placeholder="Your answer" />
         {!checked ? (
-          <button className="ghost" disabled={!answer} onClick={() => setChecked(true)}>Check</button>
+          <button className="ghost" disabled={!answer} onClick={check}>Check</button>
         ) : (
           <span className={`course-feedback ${correct ? 'ok' : 'bad'}`}>{correct ? 'Correct!' : `Answer: ${payload.answer}`}</span>
         )}
@@ -247,6 +251,9 @@ function Exercise({ exercise }) {
 
 function Block({ block }) {
   const { type, payload } = block
+  const record = useCourseRecord()
+  // Nothing to count where no right answer is marked.
+  const onChecked = record ? (right, total) => { if (total) record(block.id, right, total) } : undefined
   if (type === 'text') {
     return (
       <div className="course-block">
@@ -263,11 +270,11 @@ function Block({ block }) {
       </div>
     )
   }
-  if (type === 'choice') return <ChoiceBlock payload={payload} />
-  if (type === 'select-text') return <SelectTextBlock payload={payload} />
-  if (type === 'drag-words') return <DragWordsBlock payload={payload} />
-  if (type === 'word-order') return <WordOrderBlock payload={payload} />
-  if (type === 'groups') return <GroupsBlock payload={payload} />
+  if (type === 'choice') return <ChoiceBlock payload={payload} onChecked={onChecked} />
+  if (type === 'select-text') return <SelectTextBlock payload={payload} onChecked={onChecked} />
+  if (type === 'drag-words') return <DragWordsBlock payload={payload} onChecked={onChecked} />
+  if (type === 'word-order') return <WordOrderBlock payload={payload} onChecked={onChecked} />
+  if (type === 'groups') return <GroupsBlock payload={payload} onChecked={onChecked} />
   if (type === 'writing') return <WritingBlock block={block} />
   if (type === 'toefl') return <ToeflSetBlock block={block} />
   if (type === 'toefl-test') return <ToeflTestBlock block={block} />
@@ -419,6 +426,12 @@ export default function Course() {
   const activePosition = Number.parseInt(searchParams.get('lesson'), 10) || course?.lessons?.[0]?.position
   const lesson = course?.lessons?.find((l) => l.position === activePosition)
 
+  // A student's work in courses, for the activity page (utils/courseRecord.js).
+  const isStudent = user?.role === 'STUDENT'
+  const openLessonId = isStudent && course && !course.locked ? lesson?.id : null
+  useEffect(() => { if (openLessonId) api.courseActivity({ lessonId: openLessonId }).catch(() => {}) }, [openLessonId])
+  const recordRef = useRef((itemId, correct, total) => { api.courseActivity({ itemId, correct, total }).catch(() => {}) })
+
   // Double-click any word in a passage, script or question — same "Add to
   // my words" card as the board and Writing — so a student building
   // vocabulary from a reading or listening exercise doesn't have to leave
@@ -482,6 +495,7 @@ export default function Course() {
               {lesson.blocks.length === 0 && lesson.exercises.length === 0 && (
                 <p className="muted">No material for this lesson yet.</p>
               )}
+              <CourseRecordContext.Provider value={isStudent ? recordRef.current : null}>
               <AnswerKeySwitchContext.Provider value={staff ? { hidden: answersHidden, toggle: toggleAnswers } : null}>
               <AnswerKeyContext.Provider value={staff && !answersHidden}>
                 {lesson.blocks.map((block) => <Block key={block.id} block={block} />)}
@@ -493,6 +507,7 @@ export default function Course() {
                 )}
               </AnswerKeyContext.Provider>
               </AnswerKeySwitchContext.Provider>
+              </CourseRecordContext.Provider>
             </>
           ) : (
             <p className="muted">Select a lesson.</p>

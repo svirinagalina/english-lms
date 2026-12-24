@@ -4,6 +4,7 @@ import { api } from '../api'
 import Nav from '../components/Nav'
 import Panel from '../components/Panel'
 import StudentSettings from '../components/StudentSettings'
+import CourseWork from '../components/CourseWork'
 import EditableName from '../components/EditableName'
 import { useAuth } from '../AuthContext'
 
@@ -52,6 +53,7 @@ export default function PersonActivity() {
   if (!data) return <div className="centered">Loading…</div>
   const { user, courses, sections, timeline, work, reports, billing, teachers, contacts, plan, teaching } = data
   const { practice, mistakes, vocabulary, lessons } = work
+  const { courseWork } = data
   // A section row opens that place for this student, where staff can see it.
   const room = lessons.classrooms[0]
   const boardRoom = lessons.classrooms.find((c) => c.board)
@@ -175,6 +177,13 @@ export default function PersonActivity() {
           <strong>{practice.attempts} answers</strong>
           <div className="muted">{practice.last30} in 30 days{practice.accuracy != null && ` · ${practice.accuracy}% correct`} · last {date(practice.lastAt)}</div>
         </div>
+        {courseWork && (
+          <div className="activity-card">
+            <div className="muted">Courses on their own</div>
+            <strong>{courseWork.alone.done} {courseWork.alone.done === 1 ? 'exercise' : 'exercises'}</strong>
+            <div className="muted">{courseWork.alone.accuracy != null && `${courseWork.alone.accuracy}% correct · `}{courseWork.lesson.done} in lessons · last {date(courseWork.lastAt)}</div>
+          </div>
+        )}
         <div className="activity-card">
           <div className="muted">Mistake notebook</div>
           <strong>{mistakes.total} mistakes</strong>
@@ -215,6 +224,8 @@ export default function PersonActivity() {
           ))}
         </div>
       </Panel>
+
+      {courseWork && <CourseWork id={id} work={courseWork} />}
 
       {practice.units.length > 0 && (
         <Panel id={`activity:units:${id}`} title="Practice by unit" count={practice.units.length}>

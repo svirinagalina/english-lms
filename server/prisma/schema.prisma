@@ -179,6 +179,7 @@ model User {
   pushDevices       PushDevice[]
   toeflWorks        ToeflWork[]
   toeflResults      ToeflResult[]
+  courseActivity    CourseActivity[]
 
   @@index([schoolId])
 }
@@ -901,6 +902,7 @@ model CourseLesson {
   type      String   @default("theory") // "theory", "practice", "supplementary"
   blocks    CourseLessonBlock[]
   exercises CourseExercise[]
+  activity  CourseActivity[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -908,6 +910,24 @@ model CourseLesson {
 
   @@unique([courseId, position])
   @@index([courseId])
+}
+
+// What a student does in a course: a lesson opened (itemId null) or an exercise
+// checked (itemId = the block or exercise). Read by courseStats.js.
+model CourseActivity {
+  id        String   @id @default(cuid())
+  userId    String
+  lessonId  String
+  itemId    String?
+  correct   Int?
+  total     Int?
+  createdAt DateTime @default(now())
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson CourseLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([lessonId])
 }
 
 model CourseLessonBlock {

@@ -44,7 +44,7 @@ function Actions({ checked, canCheck, onCheck, onReset, score }) {
 
 // Test: one question at a time is overkill for 5–10 translations; all on
 // the page, one Check at the bottom.
-export function ChoiceBlock({ payload }) {
+export function ChoiceBlock({ payload, onChecked }) {
   const [picked, setPicked] = useState({})
   const [checked, setChecked] = useState(false)
   const key = useAnswerKey()
@@ -70,19 +70,20 @@ export function ChoiceBlock({ payload }) {
           {checked && !q.correct.length && <div className="muted">The answer isn't marked for this one — ask your teacher.</div>}
         </div>
       ))}
-      <Actions checked={checked} canCheck={Object.keys(picked).length > 0} onCheck={() => setChecked(true)}
+      <Actions checked={checked} canCheck={Object.keys(picked).length > 0} onCheck={() => { setChecked(true); onChecked?.(right, gradable.length) }}
         onReset={() => { setPicked({}); setChecked(false) }} score={`${right} of ${gradable.length} correct`} />
     </div>
   )
 }
 
 // Text with a choice inside it: [has gone / went].
-export function SelectTextBlock({ payload }) {
+export function SelectTextBlock({ payload, onChecked }) {
   const [picked, setPicked] = useState({})
   const [checked, setChecked] = useState(false)
   const showKey = useAnswerKey()
   let total = 0
   let right = 0
+  let rightNow = 0 // before Check is pressed
   const texts = payload.texts.map((t, ti) => (
     <div key={ti} className="course-exercise course-flow">
       {t.question && <div className="course-exercise-q">{t.question}</div>}
@@ -92,7 +93,7 @@ export function SelectTextBlock({ payload }) {
           const key = `${ti}.${pi}`
           const value = picked[key] ?? ''
           const state = checked && p.correct !== null ? (Number(value) === p.correct && value !== '' ? 'correct' : 'wrong') : ''
-          if (p.correct !== null) { total++; if (state === 'correct') right++ }
+          if (p.correct !== null) { total++; if (state === 'correct') right++; if (value !== '' && Number(value) === p.correct) rightNow++ }
           return (
             <Fragment key={pi}>
               <select className={`course-inline-select ${state}`} value={value} disabled={checked}
@@ -111,7 +112,7 @@ export function SelectTextBlock({ payload }) {
     <div className="course-block">
       <Title text={payload.title} />
       {texts}
-      <Actions checked={checked} canCheck={Object.keys(picked).length > 0} onCheck={() => setChecked(true)}
+      <Actions checked={checked} canCheck={Object.keys(picked).length > 0} onCheck={() => { setChecked(true); onChecked?.(rightNow, total) }}
         onReset={() => { setPicked({}); setChecked(false) }} score={`${right} of ${total} correct`} />
     </div>
   )
@@ -119,7 +120,7 @@ export function SelectTextBlock({ payload }) {
 
 // Drag a word from the bank into a gap. On a phone (or without a mouse):
 // tap a word, then tap the gap. A filled gap goes back to the bank on tap.
-export function DragWordsBlock({ payload }) {
+export function DragWordsBlock({ payload, onChecked }) {
   const [filled, setFilled] = useState({}) // gap → bank index
   const [held, setHeld] = useState(null) // bank index picked up by tap
   const [checked, setChecked] = useState(false)
@@ -163,14 +164,14 @@ export function DragWordsBlock({ payload }) {
           )
         })}
       </div>
-      <Actions checked={checked} canCheck={used.size > 0} onCheck={() => setChecked(true)}
+      <Actions checked={checked} canCheck={used.size > 0} onCheck={() => { setChecked(true); onChecked?.(right, payload.answers.length) }}
         onReset={() => { setFilled({}); setHeld(null); setChecked(false) }} score={`${right} of ${payload.answers.length} correct`} />
     </div>
   )
 }
 
 // Build the sentence: tap the words in order; tap a placed word to take it back.
-export function WordOrderBlock({ payload }) {
+export function WordOrderBlock({ payload, onChecked }) {
   const [built, setBuilt] = useState(() => payload.items.map(() => []))
   const [checked, setChecked] = useState(false)
   const key = useAnswerKey()
@@ -197,14 +198,14 @@ export function WordOrderBlock({ payload }) {
           {key && !(checked && !isRight(item, i)) && <div className="answer-key">Answer: {item.words.join(' ')}</div>}
         </div>
       ))}
-      <Actions checked={checked} canCheck={built.some((b) => b.length)} onCheck={() => setChecked(true)}
+      <Actions checked={checked} canCheck={built.some((b) => b.length)} onCheck={() => { setChecked(true); onChecked?.(right, payload.items.length) }}
         onReset={() => { setBuilt(payload.items.map(() => [])); setChecked(false) }} score={`${right} of ${payload.items.length} correct`} />
     </div>
   )
 }
 
 // Sort the words into columns: drag, or tap a word and then a column.
-export function GroupsBlock({ payload }) {
+export function GroupsBlock({ payload, onChecked }) {
   const [where, setWhere] = useState({}) // bank index → group index
   const [held, setHeld] = useState(null)
   const [checked, setChecked] = useState(false)
@@ -240,7 +241,7 @@ export function GroupsBlock({ payload }) {
           </div>
         ))}
       </div>
-      <Actions checked={checked} canCheck={Object.keys(where).length > 0} onCheck={() => setChecked(true)}
+      <Actions checked={checked} canCheck={Object.keys(where).length > 0} onCheck={() => { setChecked(true); onChecked?.(right, payload.bank.length) }}
         onReset={() => { setWhere({}); setChecked(false) }} score={`${right} of ${payload.bank.length} correct`} />
     </div>
   )

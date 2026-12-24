@@ -284,6 +284,7 @@ export const api = {
   listLeads: () => request('/leads'),
   trackSection: (section) => request('/activity', { method: 'POST', body: { section } }),
   activityPeople: () => request('/activity/people'),
+  activityCourses: () => request('/activity/courses'),
   trialFunnel: () => request('/activity/trial-funnel'),
   activityPerson: (id) => request(`/activity/people/${id}`),
   allTrialReports: () => request('/activity/reports'),
@@ -362,6 +363,7 @@ export const api = {
   // openable during a call.
   listSkillsets: () => request('/courses'),
   getCourse: (courseId) => request(`/courses/${courseId}/full`),
+  courseActivity: (body) => request('/courses/activity', { method: 'POST', body }),
   checkCourseWriting: (blockId, answer) => request(`/courses/blocks/${blockId}/check`, { method: 'POST', body: { answer } }),
   // TOEFL course: results, AI-scored writing/speaking, the teacher's review.
   toeflResult: (body) => request('/toefl/results', { method: 'POST', body }),

@@ -2047,6 +2047,16 @@ a:hover .gs-arrow { transform: translateX(5px); }
 .trial-invite { border: 1px solid rgba(255, 196, 0, .45); background: rgba(255, 196, 0, .08); border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; display: grid; gap: 8px; }
 .trial-invite p { margin: 0; }
 .activity-tag.ok { background: rgba(74, 222, 128, .18); }
+.course-work { margin-top: 14px; }
+.course-work .list { margin-top: 6px; }
+.course-work-sums { text-align: right; }
+.row.course-work-day { align-items: flex-start; justify-content: flex-start; flex-wrap: nowrap; }
+.course-work-day > strong { min-width: 110px; }
+.course-work-day > div > div + div { margin-top: 6px; }
+@media (max-width: 640px) {
+  .course-work .row, .row.course-work-day { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .course-work-sums { text-align: left; }
+}
 .activity-tag.bad { background: rgba(255, 120, 120, .2); }
 .editable-name { display: inline-flex; align-items: center; gap: 4px; }
 .editable-name-btn { padding: 0 6px; min-height: 0; line-height: 1.4; font-size: 14px; opacity: .65; }

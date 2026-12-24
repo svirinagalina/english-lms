@@ -3,6 +3,7 @@ import { prisma } from '../db.js'
 import { requireAuth, requireRole, isAdmin } from '../auth.js'
 import { limitedToSite, peopleScope, siteStudentIds, maySeeStudent } from '../partnerScope.js'
 import { coursesOf } from '../coursePurchases.js'
+import { courseWork, courseWorkOf } from '../courseStats.js'
 import { generateRecurringInstances } from './personal.js'
 
 // Who opened which part of the platform, and what they did there — for the
@@ -49,6 +50,15 @@ activityRouter.get('/people', requireRole('OWNER'), async (req, res) => {
     .map((u) => ({ ...u, activeDays30: days.get(u.id) ?? 0 }))
     .sort((a, b) => (b.lastSeenAt?.getTime() ?? 0) - (a.lastSeenAt?.getTime() ?? 0) || a.name.localeCompare(b.name))
   res.json({ people })
+})
+
+// Who works in the courses, and how much of it on their own.
+activityRouter.get('/courses', requireRole('OWNER'), async (req, res) => {
+  const students = await prisma.user.findMany({
+    where: { AND: [{ schoolId: req.user.schoolId, role: 'STUDENT' }, await peopleScope(req.user)] },
+    select: { id: true, name: true }
+  })
+  res.json({ people: await courseWorkOf(students) })
 })
 
 // One person: the sections they opened, day by day, and what they worked on.
@@ -111,6 +121,7 @@ activityRouter.get('/people/:id', requireRole('OWNER', 'PARTNER', 'TEACHER'), as
   res.json({
     user,
     courses,
+    courseWork: user.role === 'STUDENT' ? await courseWork(user.id) : null,
     sections: [...sectionMap.values()].sort((a, b) => b.lastAt - a.lastAt),
     timeline: timeline.slice(0, 30),
     work: {
