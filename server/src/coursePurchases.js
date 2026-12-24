@@ -28,13 +28,27 @@ const hashToken = (token) => createHash('sha256').update(token).digest('hex')
 const cleanEmail = (email) => String(email ?? '').trim().toLowerCase()
 const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 
-// Open to this person? Staff and students with a teacher (`free` = false)
-// have every course, and so does the free week; otherwise a self-signed-up
-// account needs a purchase.
+// Open to this person? Staff have every course, and so does the free week.
+// A student with a teacher (`free` = false) has every course until the
+// administrator assigns some: then just those, for as long as they have the
+// teacher, whatever the date (Galina, 2026-12-24). Anyone else needs a
+// purchased or assigned course that hasn't ended.
 export async function canOpenCourse(user, courseId) {
-  if (user.role !== 'STUDENT' || !user.free || onTrialWeek(user)) return true
+  if (user.role !== 'STUDENT') return true
+  if (!user.free) {
+    const assigned = await assignedOnly(user)
+    return !assigned || assigned.has(courseId)
+  }
+  if (onTrialWeek(user)) return true
   const access = await prisma.courseAccess.findUnique({ where: { courseId_userId: { courseId, userId: user.id } }, select: { until: true } })
   return Boolean(access && access.until > new Date())
+}
+
+// The courses a student with a teacher is limited to; null = no limit.
+export async function assignedOnly(user) {
+  if (user.role !== 'STUDENT' || user.free) return null
+  const rows = await prisma.courseAccess.findMany({ where: { userId: user.id }, select: { courseId: true } })
+  return rows.length ? new Set(rows.map((r) => r.courseId)) : null
 }
 
 // The whole platform is open with a course, until the last of their courses

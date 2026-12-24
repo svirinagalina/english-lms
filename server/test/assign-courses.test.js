@@ -71,7 +71,16 @@ test('invited by Telegram without a teacher works the same', async () => {
 test('invited to a teacher with a course: it stays after the teacher', async () => {
   const { c, id } = await accept(await invite(owner, { email: 'both@test.com', teacherId: people.teacher.id, courseIds: [general.id] }))
   assert.equal((await prisma.teacherStudent.findFirst({ where: { studentId: id } })).teacherId, people.teacher.id)
-  assert.equal(await isOpen(c, ielts), true) // with a teacher everything is open
+  // With a teacher too, only the assigned course is seen and opened.
+  assert.equal(await isOpen(c, general), true)
+  assert.equal(await isOpen(c, ielts), false)
+  assert.equal(await lesson(c, ielts), 403)
+  assert.deepEqual((await c.get('/api/courses')).body.flatMap((s) => s.courses.map((x) => x.id)), [general.id])
+  assert.equal((await c.get('/api/auth/me')).body.user.access.practice, true)
+  // The date matters only without a teacher.
+  await prisma.courseAccess.updateMany({ where: { userId: id }, data: { until: new Date(Date.now() - DAY) } })
+  assert.equal(await isOpen(c, general), true)
+  await prisma.courseAccess.updateMany({ where: { userId: id }, data: { until: new Date(Date.now() + DAY) } })
   await owner.delete(`/api/users/links/${people.teacher.id}/${id}`)
   assert.equal(await isOpen(c, general), true)
   assert.equal(await isOpen(c, ielts), false)
@@ -81,6 +90,14 @@ test('an invitation without courses is as before', async () => {
   const { id } = await accept(await invite(owner, { email: 'plain@test.com', teacherId: people.teacher.id }))
   assert.equal((await accessOf(id)).length, 0)
   assert.equal((await prisma.user.findUnique({ where: { id } })).free, false)
+  // None assigned: every course is open. One assigned, then closed: all again.
+  const c = await signedIn(server.base, { email: 'plain@test.com' })
+  assert.equal(await isOpen(c, ielts), true)
+  await owner.post(`/api/users/${id}/courses`, { courseIds: [toefl.id] })
+  assert.equal(await isOpen(c, ielts), false)
+  assert.equal(await isOpen(c, toefl), true)
+  await owner.delete(`/api/courses/${toefl.id}/sales/access/${id}`)
+  assert.equal(await isOpen(c, ielts), true)
 })
 
 test('a course for a student already here; People shows it', async () => {

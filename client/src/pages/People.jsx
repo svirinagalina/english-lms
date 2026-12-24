@@ -138,7 +138,7 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
       {withCourses && (
         <div style={{ width: '100%' }}>
           <div className="muted">
-            {noTeacher ? 'Courses to open — the others stay closed:' : 'Courses to open (optional) — with a teacher every course is open anyway; a ticked one stays theirs until its date, even without a teacher:'}
+            {noTeacher ? 'Courses to open — the others stay closed:' : 'Courses to open (optional) — tick some and the student sees only those; tick none and every course is open while they have a teacher:'}
           </div>
           <CoursePicker courses={courses} picked={picked} onChange={(ids) => { setPicked(ids); setError('') }} />
         </div>

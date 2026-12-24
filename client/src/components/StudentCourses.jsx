@@ -27,7 +27,8 @@ export function CoursePicker({ courses, picked, onChange }) {
 export function CourseEditor({ person, courses, onChanged }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const open = (person.courses ?? []).filter((c) => new Date(c.until) > new Date())
+  // With a teacher an assigned course stays open past its date.
+  const open = (person.courses ?? []).filter((c) => !person.free || new Date(c.until) > new Date())
   const others = courses.filter((c) => !open.some((o) => o.id === c.id))
 
   const run = async (action) => {
@@ -39,21 +40,21 @@ export function CourseEditor({ person, courses, onChanged }) {
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
   const close = (course) => {
-    if (!window.confirm(`Close «${course.title}» for ${person.name}?\n\nIt is open until ${date(course.until)}. You can open it again later, for a full new term.`)) return
+    if (!window.confirm(`Close «${course.title}» for ${person.name}?\n\nIt is open until ${date(course.until)}. You can open it again later, for a full new term.${!person.free && open.length === 1 ? '\n\nThis is their last assigned course: with a teacher and none assigned, every course opens again.' : ''}`)) return
     run(() => api.revokeCourse(course.id, person.id))
   }
 
   return (
     <div className="link-editor">
       {error && <div className="error">{error}</div>}
-      {!person.free && <div className="muted">Every course is open to this student while they have a teacher. A course opened here stays theirs until its date, even without a teacher.</div>}
+      {!person.free && <div className="muted">{open.length ? 'This student sees only the courses below. While they have a teacher the date doesn’t matter; without a teacher each course is open until its date.' : 'This student has a teacher and no assigned courses, so every course is open. Open one here and they will see only the ones you opened.'}</div>}
       {open.map((c) => (
         <div key={c.id} className="row-actions course-open">
           <span><strong>{c.title}</strong> <span className="muted">until {date(c.until)}</span></span>
           <button className="ghost" disabled={busy} onClick={() => close(c)}>Close course</button>
         </div>
       ))}
-      {!open.length && <div className="muted">No courses opened yet.</div>}
+      {person.free && !open.length && <div className="muted">No courses opened yet.</div>}
       {others.length > 0 && (
         <>
           <div className="muted">Open a course (the student gets an email):</div>

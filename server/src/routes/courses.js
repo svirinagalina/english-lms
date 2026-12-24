@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../db.js'
 import { requireAuth, requireRole } from '../auth.js'
-import { canOpenCourse, courseSalesRouter } from '../coursePurchases.js'
+import { canOpenCourse, assignedOnly, courseSalesRouter } from '../coursePurchases.js'
 import { onTrialWeek } from '../plans.js'
 import { assistantEnabled, judgeWriting } from '../assistant.js'
 
@@ -66,6 +66,12 @@ coursesRouter.get('/', async (req, res) => {
       const open = await Promise.all(skillset.courses.map((c) => canOpenCourse(req.user, c.id)))
       skillset.courses = skillset.courses.map((c, i) => ({ ...c, locked: !open[i] })).filter((c) => !c.locked || c.priceRub)
     }
+    return res.json(skillsets.filter((s) => s.courses.length))
+  }
+  // A student with a teacher and assigned courses: just those.
+  const assigned = await assignedOnly(req.user)
+  if (assigned) {
+    for (const skillset of skillsets) skillset.courses = skillset.courses.filter((c) => assigned.has(c.id))
     return res.json(skillsets.filter((s) => s.courses.length))
   }
   res.json(skillsets)
