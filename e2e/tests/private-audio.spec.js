@@ -68,7 +68,7 @@ test('while a student plays a recording, their microphone does not reach the oth
     await student.getByRole('button', { name: 'Join call' }).click()
 
     await expect.poll(() => sending(student), { message: "the student's microphone never went out", timeout: 20_000 }).toEqual([true])
-    const banner = student.getByText('The audio plays only for you')
+    const banner = student.getByText('While the audio plays, your microphone is off')
 
     // ▶ — the microphone closes for the others; ⏸ — it opens again.
     await playHere(student)

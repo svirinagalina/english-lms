@@ -2155,7 +2155,7 @@ export default function Call() {
       {blurStatus && <div className="banner">{blurStatus}</div>}
       {playbackHold && micOn && status === 'live' && (
         <div className="banner" role="status">
-          The audio plays only for you — your microphone is off for the others until it stops. / Аудио слышите только вы — пока оно играет, ваш микрофон выключен для остальных.
+          While the audio plays, your microphone is off for the others. / Пока играет аудио, ваш микрофон выключен для остальных.
         </div>
       )}
 

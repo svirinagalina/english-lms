@@ -893,8 +893,21 @@ const PARTNER_BLOCKED_EVENTS = new Set(['call:start', 'drawing', 'board:add', 'b
       emitToWatchers(boardWatchers, boardId, socket, 'board:view', payload)
     })
 
-    // Audio cards play only on the device where someone pressed ▶ (Galina,
-    // 2026-12-02): 'board:audio' from older tabs is no longer passed on.
+    // An audio card played by the teacher plays for the students with the board
+    // open: play, pause, jumps and the end go to them (Galina, 2026-12-24).
+    // Students only: another teacher, or her own second screen, stays silent. A
+    // student's own presses never leave their device.
+    socket.on('board:audio', (msg) => {
+      const { boardId } = socket.data
+      if (!boardId || !['OWNER', 'TEACHER'].includes(user.role)) return
+      const action = ['play', 'pause', 'seek', 'end'].includes(msg?.action) ? msg.action : null
+      const t = Number(msg?.t)
+      if (!action || typeof msg?.id !== 'string' || msg.id.length > 100 || !Number.isFinite(t) || t < 0) return
+      const payload = { id: msg.id, action, t, name: socket.data.name ?? null }
+      for (const other of boardWatchers.get(boardId) ?? []) {
+        if (other !== socket && other.data.user?.role === 'STUDENT') other.emit('board:audio', payload)
+      }
+    })
 
     // Wiping a board is the teacher's call; a student can undo their own strokes.
     socket.on('board:clear', async () => {

@@ -13,7 +13,7 @@ import DictionaryPanel from './DictionaryPanel'
 import { useAuth } from '../AuthContext'
 import { api } from '../api'
 import BoardIcon from './BoardIcons'
-import { AudioPlayer, DriveAudioPicker, AUDIO_W, AUDIO_H } from './BoardAudio'
+import { AudioPlayer, DriveAudioPicker, AUDIO_W, AUDIO_H, VOLUME_W } from './BoardAudio'
 import { TimerPicker, TimerPill, timerFromServer, useOwnTimer } from './BoardTimer'
 
 const COLORS = ['#111827', '#ef4444', '#16a34a', '#2563eb', '#f59e0b', '#9333ea']
@@ -907,7 +907,7 @@ function drawAudioCard(ctx, element) {
   ctx.textBaseline = 'middle'
   ctx.font = fontFor(15, true, false)
   let name = element.name || 'Audio'
-  const room = AUDIO_W - 74
+  const room = AUDIO_W - 74 - VOLUME_W
   if (ctx.measureText(name).width > room) {
     while (name.length > 1 && ctx.measureText(`${name}…`).width > room) name = name.slice(0, -1)
     name = `${name}…`
@@ -4016,7 +4016,7 @@ const Whiteboard = forwardRef(function Whiteboard({ socketRef, boardId, title, s
         <div className="board-audio-layer" ref={audioLayerRef}>
           {elementsRef.current.filter((e) => e.type === 'audio').map((el) => (
             <div key={el.id} data-id={el.id} className="board-audio" style={{ transform: audioTransform(el, viewRef.current), height: AUDIO_W * (Math.abs(el.h) / Math.abs(el.w) || AUDIO_H / AUDIO_W) }}>
-              <AudioPlayer element={el} />
+              <AudioPlayer element={el} socketRef={socketRef} lead={canRunTimer} />
             </div>
           ))}
         </div>
