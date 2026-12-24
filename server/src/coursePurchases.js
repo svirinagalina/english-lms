@@ -40,9 +40,45 @@ export async function canOpenCourse(user, courseId) {
 // The whole platform is open with a course, until the last of their courses
 // ends (plans.js → entitlements). Called whenever a course opens or closes.
 export async function refreshCourseUntil(userId) {
-  const last = await prisma.courseAccess.findFirst({ where: { userId, until: { gt: new Date() } }, orderBy: { until: 'desc' }, select: { until: true } })
-  await prisma.user.updateMany({ where: { id: userId }, data: { courseUntil: last?.until ?? null } })
+  await saveCourseUntil(prisma, userId)
   syncTrainer(userId)
+}
+async function saveCourseUntil(db, userId) {
+  const last = await db.courseAccess.findFirst({ where: { userId, until: { gt: new Date() } }, orderBy: { until: 'desc' }, select: { until: true } })
+  await db.user.updateMany({ where: { id: userId }, data: { courseUntil: last?.until ?? null } })
+}
+
+// The school's own courses among these ids; null if any of them isn't one.
+export async function schoolCourses(schoolId, ids) {
+  const wanted = [...new Set(ids)]
+  const courses = await prisma.course.findMany({ where: { id: { in: wanted }, skillset: { schoolId } } })
+  return courses.length === wanted.length ? courses : null
+}
+
+// Courses assigned by the administrator (People, an accepted invitation):
+// the course's full term from today. Assigning again never makes a second
+// row and never shortens what is open — unlike a purchase (grantCourse),
+// which adds its days to what is left. `db` may be a transaction; the
+// trainer is told by the caller (refreshCourseUntil / syncTrainer).
+export async function assignCourses(db, userId, courses) {
+  const opened = []
+  for (const course of courses) {
+    const until = new Date(Date.now() + (course.accessDays ?? DEFAULT_ACCESS_DAYS) * 86400000)
+    const where = { courseId_userId: { courseId: course.id, userId } }
+    const existing = await db.courseAccess.findUnique({ where })
+    if (existing && existing.until >= until) { opened.push({ course, until: existing.until }); continue }
+    await db.courseAccess.upsert({ where, create: { courseId: course.id, userId, until, source: 'manual' }, update: { until } })
+    opened.push({ course, until })
+  }
+  await saveCourseUntil(db, userId)
+  return opened
+}
+
+// The letter about a course opened from People.
+export async function tellCourseOpened(user, { course, until }) {
+  const mail = await sendCourseOpenedEmail({ to: user.email, name: user.name, courseTitle: course.title, until, passwordLink: await passwordLinkFor(user), courseLink: `${APP_URL()}/courses/${course.id}`, support: supportContact(), assigned: true })
+  if (!mail.sent) console.warn('[course] access letter not sent:', mail.reason)
+  return mail.sent
 }
 
 // A fresh "choose a password" link for an account that never set one
@@ -89,6 +125,7 @@ export async function coursesOf(userIds) {
     const order = orders.find((o) => o.userId === a.userId && o.courseId === a.courseId)
     const list = result.get(a.userId) ?? []
     list.push({
+      id: a.courseId,
       title: a.course.title,
       until: a.until,
       source: a.source,

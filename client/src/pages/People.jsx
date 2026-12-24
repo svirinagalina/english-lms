@@ -9,8 +9,11 @@ import Panel from '../components/Panel'
 import { SiteFooter } from '../components/Brand'
 import PersonLink from '../components/PersonLink'
 import { TeacherEditor } from '../components/StudentTeachers'
+import { CourseEditor, CoursePicker, flatCourses } from '../components/StudentCourses'
 
-function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = [] }) {
+const NO_TEACHER = 'none'
+
+function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = [], courses = [] }) {
   const [form, setForm] = useState({ name: '', email: '', telegram: '', teacherId: currentUserId })
   // A student without email is invited by their Telegram: the link is sent
   // there by hand, and they pick a login instead.
@@ -18,6 +21,8 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
   // Or no invitation at all: a student kept only to count lessons held
   // elsewhere (Zoom…) and payments; invited later from their cabinet.
   const [noInvite, setNoInvite] = useState(false)
+  // Courses opened together with the account.
+  const [picked, setPicked] = useState([])
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -26,9 +31,14 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
   const [trial, setTrial] = useState(null)
   const fromTrial = role === 'STUDENT' ? trialStudents.filter((s) => s.teachers?.some((t) => t.id === form.teacherId)) : []
 
+  // Bought a course only: linked to nobody, sees just what is ticked.
+  const noTeacher = role === 'STUDENT' && form.teacherId === NO_TEACHER
+  const withCourses = role === 'STUDENT' && courses.length > 0 && !(noInvite && !trial)
+
   const submit = async (event) => {
     event?.preventDefault()
     setError('')
+    if (noTeacher && !picked.length) return setError('Pick a course: without a teacher the student gets only the courses you open.')
     setBusy(true)
     try {
       if (noInvite && !trial) {
@@ -40,8 +50,10 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
         name: trial ? (trial.name.length >= 2 ? trial.name : `${trial.name} (ученик)`) : form.name,
         ...(byTelegram && !trial ? { telegram: form.telegram } : { email: form.email }),
         role,
-        ...(trial ? { userId: trial.id, teacherId: form.teacherId } : role === 'STUDENT' ? { teacherId: form.teacherId } : {})
+        ...(trial ? { userId: trial.id, teacherId: form.teacherId } : role === 'STUDENT' ? (noTeacher ? { noTeacher: true } : { teacherId: form.teacherId }) : {}),
+        ...(withCourses && picked.length ? { courseIds: picked } : {})
       })
+      setPicked([])
       setForm({ name: '', email: '', telegram: '', teacherId: currentUserId })
       setTrial(null)
       onInvited(result)
@@ -53,7 +65,7 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
   }
 
   return (
-    <form className="inline-form" onSubmit={submit}>
+    <form className="inline-form invite-form" onSubmit={submit}>
       {error && <div className="error" style={{ width: '100%' }}>{error}</div>}
       {noInvite && !trial && (
         <div className="muted" style={{ width: '100%' }}>
@@ -85,7 +97,7 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
         />
       )}
       {role === 'STUDENT' && !trial && (
-        <select value={noInvite ? 'none' : byTelegram ? 'telegram' : 'email'} onChange={(e) => { setByTelegram(e.target.value === 'telegram'); setNoInvite(e.target.value === 'none') }} style={{ flex: '0 0 auto', width: 'auto' }} title="Как связаться с учеником">
+        <select value={noInvite ? 'none' : byTelegram ? 'telegram' : 'email'} onChange={(e) => { setByTelegram(e.target.value === 'telegram'); setNoInvite(e.target.value === 'none'); if (e.target.value === 'none' && noTeacher) setForm({ ...form, teacherId: currentUserId }) }} style={{ flex: '0 0 auto', width: 'auto' }} title="Как связаться с учеником">
           <option value="email">Email</option>
           <option value="telegram">Telegram</option>
           <option value="none">Без приглашения — только учёт уроков</option>
@@ -109,7 +121,7 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
           required
         />
       )}
-      {role === 'STUDENT' && teachers.length > 1 && (
+      {role === 'STUDENT' && teachers.length > 0 && (
         <select
           value={form.teacherId}
           onChange={(e) => setForm({ ...form, teacherId: e.target.value })}
@@ -120,7 +132,16 @@ function InviteForm({ role, teachers, currentUserId, onInvited, trialStudents = 
               {teacher.name}{teacher.id === currentUserId ? ' (me)' : ''}
             </option>
           ))}
+          {withCourses && !trial && <option value={NO_TEACHER}>No teacher — course only</option>}
         </select>
+      )}
+      {withCourses && (
+        <div style={{ width: '100%' }}>
+          <div className="muted">
+            {noTeacher ? 'Courses to open — the others stay closed:' : 'Courses to open (optional) — with a teacher every course is open anyway; a ticked one stays theirs until its date, even without a teacher:'}
+          </div>
+          <CoursePicker courses={courses} picked={picked} onChange={(ids) => { setPicked(ids); setError('') }} />
+        </div>
       )}
       <button type="submit" disabled={busy}>
         {busy ? 'Creating…' : noInvite && !trial ? 'Add student' : `Invite ${role === 'TEACHER' ? 'teacher' : 'student'}`}
@@ -299,6 +320,8 @@ export default function People() {
   const [loading, setLoading] = useState(true)
   const [copied, setCopied] = useState(null)
   const [linking, setLinking] = useState(null)
+  const [courses, setCourses] = useState([])
+  const [coursesFor, setCoursesFor] = useState(null)
   const [mail, setMail] = useState({ enabled: false })
   const [delivery, setDelivery] = useState(null)
   const [resending, setResending] = useState(null)
@@ -314,6 +337,7 @@ export default function People() {
     setInvites(invitesResult.invites)
     setTeachers(teachersResult.teachers)
     setMail(mailResult)
+    api.listSkillsets().then((skillsets) => setCourses(flatCourses(skillsets))).catch(() => {})
     api.listLeads().then(({ leads }) => setLeads(leads)).catch(() => {})
     api.activityPeople().then(({ people }) => setActivity(people)).catch(() => {})
     api.allTrialReports().then(({ reports }) => setTrialReports(reports)).catch(() => {})
@@ -496,6 +520,13 @@ export default function People() {
              {editForm(person)}
             </div>
   )
+  const coursesButton = (person) => user.role === 'OWNER' && courses.length > 0 && !person.offline && (
+    <button className="ghost" onClick={() => setCoursesFor(coursesFor === person.id ? null : person.id)}>
+      {coursesFor === person.id ? 'Close' : 'Courses'}
+    </button>
+  )
+  const courseEditor = (person) => coursesFor === person.id && <CourseEditor person={person} courses={courses} onChanged={refresh} />
+  const courseTitle = (id) => courses.find((c) => c.id === id)?.title
   const freeRow = (person) => (
               <div key={person.id} className="row column">
                 <div className="row-main">
@@ -507,7 +538,7 @@ export default function People() {
                         ? <span className="paid-badge active">{PLAN_NAMES[person.plan.id]} until {new Date(person.plan.until).toLocaleDateString()}{{ manual: ' · by card', trial: ' · free week', promo: ' · promo code' }[person.plan.source] ?? ' · Stripe'}</span>
                         : person.courses?.length ? null : 'Free plan'}
                     </div>
-                    {person.courses?.map((c) => <CourseBadge key={c.title} course={c} />)}
+                    {person.courses?.map((c) => <CourseBadge key={c.id} course={c} />)}
                     {person.trialRequestedAt && (
                       <div className="free-request">
                         <span className="paid-badge active">Trial lesson requested {new Date(person.trialRequestedAt).toLocaleDateString()}</span>
@@ -519,6 +550,7 @@ export default function People() {
                     <button onClick={() => setLinking(linking === person.id ? null : person.id)}>
                       {linking === person.id ? 'Close' : 'Make a student'}
                     </button>
+                    {coursesButton(person)}
                     {user.role === 'OWNER' && person.plan?.source !== 'stripe' && (
                       <button className="ghost" onClick={() => setPlanFor(planFor?.id === person.id ? null : { id: person.id, plan: person.plan?.id ?? 'all', until: person.plan ? person.plan.until.slice(0, 10) : monthAhead() })}>
                         {planFor?.id === person.id ? 'Close' : person.plan ? 'Change plan' : 'Paid by card'}
@@ -528,6 +560,7 @@ export default function People() {
                     <button className="ghost" onClick={() => removePerson(person.id, person.name, person.role)}>Remove</button>
                   </div>
                 </div>
+                {courseEditor(person)}
                 {planFor?.id === person.id && (
                   <div className="link-editor">
                     <div className="muted">Paid outside Stripe (a card in roubles): open the plan by hand.</div>
@@ -573,6 +606,7 @@ export default function People() {
                       ? `Studies with: ${person.teachers.map((t) => t.name).join(', ')}`
                       : 'Not linked to a teacher'}
                   </div>
+                  {person.courses?.map((c) => <CourseBadge key={c.id} course={c} />)}
                 </div>
                 <div className="row-actions">
                   {roleSelect(person)}
@@ -585,6 +619,7 @@ export default function People() {
                   >
                     {linking === person.id ? 'Close' : 'Teachers'}
                   </button>}
+                  {coursesButton(person)}
                   {user.role === 'OWNER' && (
                     <button className="ghost" onClick={() => removePerson(person.id, person.name, person.role)}>
                       Remove
@@ -595,6 +630,7 @@ export default function People() {
 
               {editForm(person)}
               {linking === person.id && <TeacherEditor person={person} teachers={teachers} onChanged={refresh} />}
+              {courseEditor(person)}
             </div>
             )
   }
@@ -675,9 +711,9 @@ export default function People() {
 
       <Panel id="people:invite-student" title="Invite a student" defaultOpen>
         <p className="muted" style={{ marginBottom: 10 }}>
-          The student is linked to the teacher you pick and will see that teacher's lessons.
+          The student is linked to the teacher you pick and will see that teacher's lessons. Someone who bought only a course: pick «No teacher — course only» and tick the course.
         </p>
-        <InviteForm role="STUDENT" teachers={teachers} currentUserId={user.id} onInvited={handleInvited} trialStudents={people.filter((p) => p.role === 'STUDENT' && (p.viaLink || p.offline))} />
+        <InviteForm role="STUDENT" teachers={teachers} currentUserId={user.id} onInvited={handleInvited} trialStudents={people.filter((p) => p.role === 'STUDENT' && (p.viaLink || p.offline))} courses={courses} />
       </Panel>
 
       {invites.length > 0 && (
@@ -697,6 +733,8 @@ export default function People() {
                     <div className="muted">
                       {invite.viaTelegram ? `Telegram ${invite.telegram ?? ''}` : invite.email} · {invite.role.toLowerCase()}
                       {invite.teacher && ` · with ${invite.teacher.name}`}
+                      {invite.noTeacher && ' · no teacher'}
+                      {invite.courseIds?.length > 0 && ` · courses: ${invite.courseIds.map(courseTitle).filter(Boolean).join(', ')}`}
                     </div>
                   </div>
                   <div className="row-actions">
@@ -757,7 +795,7 @@ export default function People() {
         <Panel id="people:free" title="Free app users" count={freeUsers.length} defaultOpen={requests > 0} forceOpen={Boolean(q)}
           hint={requests ? `${requests} asked for a trial lesson` : 'signed up in the app'}>
           <p className="muted" style={{ marginBottom: 10 }}>
-            They signed up by themselves and use the free plan (the first grammar units, part of the vocabulary, the dictionary, the trainer's trial).
+            They signed up by themselves, or were invited to a course without a teacher, and use the free plan (the first grammar units, part of the vocabulary, the dictionary, the trainer's trial).
             Linking one to a teacher makes them a student: everything opens, the trainer included, for as long as they have a teacher.
             With a course of their own the whole platform is open until the course ends.
           </p>

@@ -61,7 +61,8 @@ export const SIGN_UP_NEEDED = { error: 'Чтобы продолжить зани
 // Everyone who came through a trial lesson has the platform for three days
 // (Galina, 2026-10-13); after that, without paid lessons, only the trial
 // report and the Payment page stay open, so they can still pay.
-export const trialOver = (user) => Boolean(user?.role === 'STUDENT' && user.trialAccessUntil && user.trialAccessUntil < new Date() && !(user.lessonsPaid > 0))
+// (A course opened to them keeps the platform open too, like a payment.)
+export const trialOver = (user) => Boolean(user?.role === 'STUDENT' && user.trialAccessUntil && user.trialAccessUntil < new Date() && !(user.lessonsPaid > 0) && !(user.courseUntil && user.courseUntil > new Date()))
 export const TRIAL_OVER = { error: 'Пробный доступ закончился. Чтобы продолжить, оплатите занятия.', trialOver: true }
 const OPEN_AFTER_TRIAL = (req) => req.baseUrl === '/api/auth' || req.baseUrl === '/api/billing' || (req.baseUrl === '/api/trials' && req.method === 'GET') || req.baseUrl === '/api/plans'
 

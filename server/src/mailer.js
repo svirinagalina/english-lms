@@ -307,14 +307,14 @@ export function sendTrialWelcomeEmail({ to, name, teacherName, inviteLink, appUr
 
 // A course bought on the website: how to get in. A new account gets a
 // "choose a password" link; someone already here is told it is open.
-export function sendCourseOpenedEmail({ to, name, courseTitle, until, passwordLink, courseLink, support }) {
+export function sendCourseOpenedEmail({ to, name, courseTitle, until, passwordLink, courseLink, support, assigned = false }) {
   const button = (href, label) => `<p style="margin:20px 0"><a href="${escapeHtml(href)}" style="display:inline-block;background:#14453f;color:#fff;text-decoration:none;padding:14px 24px;border-radius:10px;font-weight:700;font-size:16px">${label}</a></p>`
   const untilText = new Date(until).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
   const html = `
 <div style="font-family:Manrope,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#14453f;background:#ffffff">
   <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#b5539a;font-weight:700">Advent Academy</div>
   <h1 style="font-size:24px;line-height:1.25;margin:8px 0 12px">${escapeHtml(name || 'Здравствуйте')}, курс открыт! 🎉</h1>
-  <p style="font-size:16px;line-height:1.55;margin:0 0 8px">Спасибо за покупку курса <strong>${escapeHtml(courseTitle)}</strong>. Доступ открыт до <strong>${untilText}</strong>. Вместе с курсом на этот срок открыта вся платформа: грамматика, словарь и разговорный тренажёр.</p>
+  <p style="font-size:16px;line-height:1.55;margin:0 0 8px">${assigned ? 'Вам открыт курс' : 'Спасибо за покупку курса'} <strong>${escapeHtml(courseTitle)}</strong>. Доступ открыт до <strong>${untilText}</strong>. Вместе с курсом на этот срок открыта вся платформа: грамматика, словарь и разговорный тренажёр.</p>
   ${passwordLink
     ? `<div style="background:#ffd5ed;border-radius:14px;padding:16px 18px;margin:20px 0">
          <strong style="font-size:16px">Придумайте пароль</strong>

@@ -6,7 +6,7 @@ import { requireAuth, requireRole, isAdmin, hashPassword } from '../auth.js'
 import { moveStudent, unenrollStudent } from '../advent.js'
 import { loadBoard } from '../boardStore.js'
 import { ensureClassroom, carryStudentOver } from './classrooms.js'
-import { coursesOf } from '../coursePurchases.js'
+import { coursesOf, schoolCourses, assignCourses, tellCourseOpened, refreshCourseUntil } from '../coursePurchases.js'
 import { openWithTeacher, closeWithoutTeacher } from '../plans.js'
 import { pendingTrialReports } from './trials.js'
 
@@ -67,7 +67,7 @@ usersRouter.get('/', async (req, res) => {
     })
     // A small «report not sent» mark next to a student, instead of a banner.
     const unsent = new Set((await pendingTrialReports({ classroom: { schoolId: req.user.schoolId } })).map((r) => r.studentId))
-    const courses = await coursesOf(users.filter((u) => u.free).map((u) => u.id))
+    const courses = await coursesOf(users.filter((u) => u.role === 'STUDENT').map((u) => u.id))
     let people = users.map((u) => ({ ...personView(u), ...(unsent.has(u.id) ? { trialReportPending: true } : {}), ...(courses.has(u.id) ? { courses: courses.get(u.id) } : {}) }))
     // The partner: a teacher's list of students shows only the site's too.
     if (limitedToSite(req.user)) {
@@ -262,6 +262,26 @@ usersRouter.post('/links', requireRole('OWNER'), async (req, res) => {
   await openWithTeacher(student.id)
 
   res.status(201).json({ ok: true })
+})
+
+// Courses opened to a student already here, at any time (Galina, 2026-12-24).
+// Same people as for teachers: the administrator. The same CourseAccess row
+// as a purchase or «Открыть вручную»; closing = DELETE /courses/:id/sales/access/:userId.
+usersRouter.post('/:id/courses', requireRole('OWNER'), async (req, res) => {
+  const ids = req.body?.courseIds
+  if (!Array.isArray(ids) || !ids.length || ids.length > 50 || ids.some((id) => typeof id !== 'string')) return res.status(400).json({ error: 'Pick a course' })
+  const student = await prisma.user.findFirst({ where: { id: req.params.id, schoolId: req.user.schoolId, role: 'STUDENT' } })
+  if (!student || !(await maySeeStudent(req.user, student.id))) return res.status(404).json({ error: 'Student not found' })
+  const courses = await schoolCourses(req.user.schoolId, ids)
+  if (!courses) return res.status(404).json({ error: 'Course not found' })
+  const before = new Map((await coursesOf([student.id])).get(student.id)?.map((c) => [c.id, c.until]) ?? [])
+  const opened = await assignCourses(prisma, student.id, courses)
+  await refreshCourseUntil(student.id)
+  // A letter only about what wasn't open already.
+  for (const item of opened) {
+    if (!(before.get(item.course.id) > new Date())) await tellCourseOpened(student, item).catch((error) => console.warn('[course] letter', error.message))
+  }
+  res.status(201).json({ courses: (await coursesOf([student.id])).get(student.id) ?? [] })
 })
 
 // Taking a teacher away from a student. Nothing is deleted: the old cabinet

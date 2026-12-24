@@ -36,6 +36,8 @@ export default function Courses() {
                   <strong>{course.title}</strong>
                   {course.description && <div className="muted">{course.description}</div>}
                 </div>
+                {/* A free account's list: bought or assigned, or only for sale. */}
+                {course.locked !== undefined && <span className={`paid-badge${course.locked ? ' neutral' : ' active'}`}>{course.locked ? '🔒 После покупки' : 'Открыт'}</span>}
               </Link>
             ))}
           </div>

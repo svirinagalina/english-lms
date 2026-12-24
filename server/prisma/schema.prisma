@@ -398,6 +398,10 @@ model Invite {
   // link there by hand; accepting asks for a login instead of using an email.
   viaTelegram Boolean @default(false)
   telegram    String?
+  // Courses the administrator picked: opened when the invitation is accepted
+  // (their term starts then). noTeacher: bought a course only, linked to nobody.
+  courseIds   String[] @default([])
+  noTeacher   Boolean  @default(false)
 
   schoolId String
   school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)

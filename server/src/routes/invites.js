@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { prisma } from '../db.js'
 import { hashPassword, issueToken, requireAuth, requireRole, isAdmin } from '../auth.js'
 import { sendInviteEmail, mailEnabled } from '../mailer.js'
+import { schoolCourses, assignCourses } from '../coursePurchases.js'
+import { syncTrainer } from '../plans.js'
 
 export const invitesRouter = Router()
 
@@ -21,8 +23,19 @@ const inviteSchema = z.object({
   teacherId: z.string().optional(),
   // A student already here from a trial lesson link: the invitation gives
   // that same account an email and a password (the board stays theirs).
-  userId: z.string().optional()
+  userId: z.string().optional(),
+  // Courses opened with the account (administrator only), and "no teacher":
+  // someone who bought a course only. Their access is those courses.
+  courseIds: z.array(z.string()).max(50).optional(),
+  noTeacher: z.boolean().optional()
 })
+
+// The invitation's courses, opened inside the accepting transaction. One
+// deleted since the invitation was sent is simply left out.
+const openInvited = async (tx, invite, userId) => {
+  if (!invite.courseIds.length) return
+  await assignCourses(tx, userId, await tx.course.findMany({ where: { id: { in: invite.courseIds }, skillset: { schoolId: invite.schoolId } } }))
+}
 
 const acceptSchema = z.object({
   password: z.string().min(8).max(200),
@@ -38,7 +51,9 @@ const inviteView = (invite, origin) => ({
   createdAt: invite.createdAt,
   expiresAt: invite.expiresAt,
   acceptedAt: invite.acceptedAt,
-  teacher: invite.invitedBy ? { id: invite.invitedBy.id, name: invite.invitedBy.name } : undefined,
+  courseIds: invite.courseIds,
+  noTeacher: invite.noTeacher,
+  teacher: invite.invitedBy && !invite.noTeacher ? { id: invite.invitedBy.id, name: invite.invitedBy.name } : undefined,
   viaTelegram: invite.viaTelegram,
   telegram: invite.telegram,
   link: `${origin}/join/${invite.token}`
@@ -102,6 +117,7 @@ invitesRouter.post('/token/:token/accept', async (req, res) => {
     const user = await prisma.$transaction(async (tx) => {
       const updated = await tx.user.update({ where: { id: invite.userId }, data: { email: invite.email, passwordHash, viaLink: false, offline: false, free: false, leftTeacherAt: null } })
       await tx.teacherStudent.upsert({ where: { teacherId_studentId: { teacherId: invite.invitedById, studentId: updated.id } }, create: { teacherId: invite.invitedById, studentId: updated.id }, update: {} })
+      await openInvited(tx, invite, updated.id)
       await tx.invite.update({ where: { id: invite.id }, data: { acceptedAt: new Date() } })
       return updated
     })
@@ -120,12 +136,15 @@ invitesRouter.post('/token/:token/accept', async (req, res) => {
         name: invite.name,
         passwordHash,
         role: invite.role,
+        // Nobody teaches them: only what their courses open (plans.js).
+        free: invite.noTeacher,
         schoolId: invite.schoolId
       }
     })
+    if (invite.role === 'STUDENT') await openInvited(tx, invite, created.id)
 
     // A student joins linked to whoever invited them.
-    if (invite.role === 'STUDENT') {
+    if (invite.role === 'STUDENT' && !invite.noTeacher) {
       await tx.teacherStudent.create({
         data: { teacherId: invite.invitedById, studentId: created.id }
       })
@@ -140,7 +159,9 @@ invitesRouter.post('/token/:token/accept', async (req, res) => {
   })
 
   // Their Advent trainer account, set up straight away (same email).
-  if (user.role === 'STUDENT' && !username) enrollStudent(user.email, user.name)
+  // Without a teacher it follows their courses instead.
+  if (invite.noTeacher) syncTrainer(user.id)
+  else if (user.role === 'STUDENT' && !username) enrollStudent(user.email, user.name)
 
   issueToken(res, user)
   res.status(201).json({
@@ -178,12 +199,19 @@ invitesRouter.post('/', requireRole('OWNER', 'TEACHER'), async (req, res) => {
     return res.status(400).json({ error: 'Invalid data', details: parsed.error.flatten().fieldErrors })
   }
 
-  const { name, role, teacherId, userId, telegram } = parsed.data
+  const { name, role, teacherId, userId, telegram, noTeacher = false } = parsed.data
+  const courseIds = [...new Set(parsed.data.courseIds ?? [])]
   let { email } = parsed.data
 
   if (role === 'TEACHER' && !isAdmin(req.user)) {
     return res.status(403).json({ error: 'Only the school owner can invite teachers' })
   }
+  // Courses are opened by whoever may link a student to any teacher.
+  if ((courseIds.length || noTeacher) && !isAdmin(req.user)) return res.status(403).json({ error: 'Only the administrator can assign courses' })
+  if ((courseIds.length || noTeacher) && role !== 'STUDENT') return res.status(400).json({ error: 'Courses are for students' })
+  if (noTeacher && userId) return res.status(400).json({ error: 'This student already has a teacher' })
+  if (noTeacher && !courseIds.length) return res.status(400).json({ error: 'Pick a course: a student without a teacher gets only the courses you open' })
+  if (courseIds.length && !(await schoolCourses(req.user.schoolId, courseIds))) return res.status(404).json({ error: 'Course not found' })
   if (telegram) {
     if (role !== 'STUDENT' || userId) return res.status(400).json({ error: 'Через Telegram можно пригласить только нового ученика' })
     // A placeholder until the student picks a login (never mailed: .invalid).
@@ -201,7 +229,7 @@ invitesRouter.post('/', requireRole('OWNER', 'TEACHER'), async (req, res) => {
 
   const existing = await prisma.user.findUnique({ where: { email } })
   if (existing?.free && existing.schoolId === req.user.schoolId) {
-    return res.status(409).json({ error: 'This person already has a free account from the app. In People, under "Free app users", link them to a teacher — everything opens for them.' })
+    return res.status(409).json({ error: 'This person already has a free account from the app. In People, under "Free app users", link them to a teacher (everything opens for them) or press Courses to open a course.' })
   }
   if (existing) return res.status(409).json({ error: 'An account with this email already exists' })
 
@@ -230,6 +258,8 @@ invitesRouter.post('/', requireRole('OWNER', 'TEACHER'), async (req, res) => {
       schoolId: req.user.schoolId,
       invitedById: inviterId,
       userId: trialAccount?.id ?? null,
+      courseIds,
+      noTeacher,
       viaTelegram: Boolean(telegram),
       telegram: telegram ? `@${telegram.replace(/^@/, '')}` : null
     },

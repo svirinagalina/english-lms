@@ -178,6 +178,14 @@ button.ghost, .ghost {
 .row.column { flex-direction: column; align-items: stretch; }
 .row-main { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 
+.invite-form select { max-width: 100%; }
+@media (max-width: 720px) { .invite-form > input, .invite-form > select { flex: 1 1 100% !important; width: 100% !important; } }
+.course-picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.course-pick { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.course-pick.on { border-color: var(--accent); }
+.inline-form .course-pick input, .course-pick input { flex: none; width: auto; min-width: 0; margin: 0; }
+.course-open { justify-content: space-between; }
+
 .paid-badge {
   display: inline-block;
   margin-top: 6px;
