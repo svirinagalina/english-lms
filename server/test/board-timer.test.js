@@ -89,6 +89,15 @@ test('+1 min adds a minute', async () => {
   assert.equal(state.duration, Math.max(300000, state.remaining))
 })
 
+test('−1 min takes a minute off', async () => {
+  const before = (await open(student)).timer.remaining
+  const taken = next(student)
+  await command(teacher, { action: 'add', seconds: -60 })
+  const state = await taken
+  assert.equal(state.running, true)
+  assert.ok(state.remaining <= before - 60000 && state.remaining > before - 65000, `${before} → ${state.remaining}`)
+})
+
 test('a short timer runs out and «+1 min» starts it again', async () => {
   await command(teacher, { action: 'start', seconds: 1 })
   await new Promise((resolve) => setTimeout(resolve, 1200))

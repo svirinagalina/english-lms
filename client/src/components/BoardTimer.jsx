@@ -135,7 +135,7 @@ function chime() {
   } catch { /* no sound on this device */ }
 }
 
-// The pill everyone sees. Teachers get pause / +1 min / again / close on it;
+// The pill everyone sees. Teachers get pause / −1 min / +1 min / again / close on it;
 // a student gets them on their own timer (`own`), which says «only you».
 export function TimerPill({ timer, canRun, onCommand, phone = false, own = false }) {
   const [now, setNow] = useState(() => Date.now())
@@ -188,6 +188,8 @@ export function TimerPill({ timer, canRun, onCommand, phone = false, own = false
           {!done && (timer.running
             ? <button type="button" onClick={() => onCommand('pause')} title={own ? 'Pause' : 'Pause for everyone'} aria-label="Pause">❚❚</button>
             : <button type="button" onClick={() => onCommand('resume')} title="Go on" aria-label="Go on">▶</button>)}
+          {/* Off in the last minute: it would end the countdown at once. */}
+          {!done && <button type="button" disabled={left <= 60000} onClick={() => onCommand('add', -60)} title="One minute less" aria-label="One minute less">−1 min</button>}
           <button type="button" onClick={() => onCommand('add', 60)} title="One minute more" aria-label="One minute more">+1 min</button>
           <button type="button" onClick={() => onCommand('restart')} title={`Start again from ${formatTime(timer.duration)}`} aria-label="Start again">↺</button>
           <button type="button" onClick={() => onCommand('clear')} title={own ? 'Close your timer' : 'Take the timer away for everyone'} aria-label="Close the timer">×</button>

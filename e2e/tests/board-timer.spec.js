@@ -9,7 +9,7 @@ import { API_PORT } from '../playwright.config.js'
 
 const { io } = createRequire(new URL('../../server/package.json', import.meta.url))('socket.io-client')
 
-const PHONE = { width: 390, height: 844 }
+const PHONE = { width: 360, height: 780 }
 
 const openBoard = async (page) => {
   await page.goto(`/classroom/${seed.rooms.student}`)
@@ -62,6 +62,16 @@ for (const [label, viewport] of [['computer', null], ['phone', PHONE]]) {
 
       await own.getByRole('button', { name: 'One minute more' }).click()
       await expect(own.locator('.board-timer-time')).not.toHaveText(pausedAt)
+      // A minute less brings it back; in the last minute the button is off.
+      const less = own.getByRole('button', { name: 'One minute less' })
+      await less.click()
+      await expect(own.locator('.board-timer-time')).toHaveText(pausedAt)
+      await less.click()
+      await expect(own.locator('.board-timer-time')).toHaveText(/^(1:00|0:\d\d)$/)
+      await expect(less).toBeDisabled()
+      const box = await own.boundingBox()
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      await student.screenshot({ path: test.info().outputPath('timer.png') })
       await own.getByRole('button', { name: 'Close the timer' }).click()
       await expect(own).toHaveCount(0)
 
