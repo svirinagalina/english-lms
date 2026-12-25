@@ -1,4 +1,4 @@
-import { AudioPresets, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, VideoQuality } from 'livekit-client'
+import { AudioPresets, ConnectionState, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, VideoQuality } from 'livekit-client'
 
 // Calls through the media server (LiveKit on srv3, see server/src/sfu.js):
 // each person sends their sound and picture once, to the server, which
@@ -86,6 +86,29 @@ export async function joinSfu({ url, token, onStream, onLeft, onState }) {
   await room.connect(url, token, { autoSubscribe: true })
 
   const pubs = { audio: null, video: null, screen: null, screenAudio: null }
+  // After a full reconnect LiveKit publishes every track again by itself, as
+  // new publications; the ones we held lose their track. Until 2026-12-25 we
+  // kept the old ones: sound still went out, but the checks that revive a
+  // silent microphone saw nothing, a changed microphone went out as a second
+  // one, and stopping a shared screen no longer took it off the air.
+  const kinds = {
+    [Track.Source.Microphone]: 'audio', [Track.Source.Camera]: 'video',
+    [Track.Source.ScreenShare]: 'screen', [Track.Source.ScreenShareAudio]: 'screenAudio'
+  }
+  room.localParticipant.on(ParticipantEvent.LocalTrackPublished, (pub) => {
+    if (kinds[pub.source]) pubs[kinds[pub.source]] = pub
+  })
+  // In the middle of that reconnect our publications have no track at all:
+  // whatever is asked for then waits until it is over, one way or the other.
+  const settled = () => new Promise((resolve) => {
+    if (room.state !== ConnectionState.Reconnecting) { resolve(); return }
+    const done = (state) => {
+      if (state === ConnectionState.Reconnecting) return
+      room.off(RoomEvent.ConnectionStateChanged, done)
+      resolve()
+    }
+    room.on(RoomEvent.ConnectionStateChanged, done)
+  })
   // LiveKit mutes a publication by itself when its track ends — and the old
   // microphone track is stopped right around a swap (the denoiser giving way
   // to the plain microphone). The microphone publication then stayed muted:
@@ -96,6 +119,7 @@ export async function joinSfu({ url, token, onStream, onLeft, onState }) {
     if (pub.kind === Track.Kind.Audio && pub === pubs.audio && pub.track?.mediaStreamTrack?.readyState === 'live') pub.unmute().catch(() => {})
   })
   const publish = async (kind, track) => {
+    await settled()
     if (!track || room.state === 'disconnected') return
     const pub = pubs[kind]
     if (pub?.track) {
@@ -130,6 +154,7 @@ export async function joinSfu({ url, token, onStream, onLeft, onState }) {
     // `audioTrack`: the shared tab's sound, published beside it untouched
     // (no echo cancelling, no voice coding: the music preset).
     setScreen: async (track, audioTrack = null) => {
+      await settled()
       if (room.state === 'disconnected') return
       if (pubs.screenAudio?.track && pubs.screenAudio.track.mediaStreamTrack !== audioTrack) {
         await room.localParticipant.unpublishTrack(pubs.screenAudio.track, false).catch(() => {})
@@ -152,7 +177,7 @@ export async function joinSfu({ url, token, onStream, onLeft, onState }) {
       if (pubs.screen?.track) await room.localParticipant.unpublishTrack(pubs.screen.track, false).catch(() => {})
       pubs.screen = null
     },
-    muteVideo: () => pubs.video?.mute(),
+    muteVideo: async () => { await settled(); await pubs.video?.mute()?.catch(() => {}) },
     audioTrack: () => pubs.audio?.track?.mediaStreamTrack ?? null,
     outboundAudioReport: () => pubs.audio?.track?.getRTCStatsReport() ?? Promise.resolve(undefined),
     remoteReport,
