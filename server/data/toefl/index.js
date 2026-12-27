@@ -18,12 +18,13 @@ import { BUILD_SENTENCE_2, EMAILS_2, DISCUSSIONS_2 } from './writing2.js'
 import { LISTEN_REPEAT_2, INTERVIEWS_2 } from './speaking2.js'
 import { COMPLETE_WORDS_3, DAILY_LIFE_3, ACADEMIC_PASSAGES_3 } from './reading3.js'
 import { COMPLETE_WORDS_4 } from './reading4.js'
+import { COMPLETE_WORDS_5 } from './reading5.js'
 import { CHOOSE_RESPONSE_3, CONVERSATIONS_3, ANNOUNCEMENTS_3, ACADEMIC_TALKS_3 } from './listening3.js'
 import { BUILD_SENTENCE_3, EMAILS_3, DISCUSSIONS_3 } from './writing3.js'
 import { LISTEN_REPEAT_3, INTERVIEWS_3 } from './speaking3.js'
 
 // The TOEFL iBT 2026 course: an overview, one lesson per task type (theory +
-// twelve practice sets, Complete the Words twenty-four) and four full simulation tests.
+// twelve practice sets, Complete the Words thirty-six) and four full simulation tests.
 // Loaded by scripts/add-toefl-course.js.
 
 export const COURSE = {
@@ -40,7 +41,7 @@ const typeLesson = (title, task, sets) => ({
 
 export const LESSONS = [
   { title: 'TOEFL iBT 2026: формат, баллы и как учиться', type: 'theory', blocks: [html('Обзор экзамена', OVERVIEW)] },
-  typeLesson('Reading: Complete the Words', 'complete-words', [...COMPLETE_WORDS, ...COMPLETE_WORDS_2, ...COMPLETE_WORDS_3, ...COMPLETE_WORDS_4]),
+  typeLesson('Reading: Complete the Words', 'complete-words', [...COMPLETE_WORDS, ...COMPLETE_WORDS_2, ...COMPLETE_WORDS_3, ...COMPLETE_WORDS_4, ...COMPLETE_WORDS_5]),
   typeLesson('Reading: Read in Daily Life', 'daily-life', [...DAILY_LIFE, ...DAILY_LIFE_2, ...DAILY_LIFE_3]),
   typeLesson('Reading: Read an Academic Passage', 'academic-passage', [...ACADEMIC_PASSAGES, ...ACADEMIC_PASSAGES_2, ...ACADEMIC_PASSAGES_3]),
   typeLesson('Listening: Listen and Choose a Response', 'choose-response', [...CHOOSE_RESPONSE, ...CHOOSE_RESPONSE_2, ...CHOOSE_RESPONSE_3]),
