@@ -127,3 +127,36 @@ test('a teacher can open every lesson of the course', async ({ page }) => {
   await expect(page.locator('.toefl-block').first()).toBeVisible()
   await expect(page.locator('.toefl-teacher-prompts')).toHaveCount(0)
 })
+
+// A dialogue is one file with natural pauses, not a file per line (Galina,
+// 2026-12-29: «большие задержки между репликами»).
+test('a dialogue plays as one file, then the questions appear', async ({ page }) => {
+  const row = await prisma.courseLessonBlock.findFirst({
+    where: { type: 'toefl', lesson: { courseId, title: 'Listening: Listen to a Conversation' } },
+    orderBy: { position: 'asc' }, select: { id: true, payload: true }
+  })
+  const [first, ...rest] = row.payload.script.split('\n').map((line) => ({ speaker: line.split(': ')[0], text: line.slice(line.indexOf(': ') + 2) }))
+  const audio = [{ ...first, url: '/uploads/toefl-tts/joined-test.wav' }, ...rest]
+  await prisma.courseLessonBlock.update({ where: { id: row.id }, data: { payload: { ...row.payload, audio } } })
+  // Half a second of silence.
+  const data = 8000
+  const wav = Buffer.alloc(44 + data)
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + data, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28)
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(data, 40)
+  const played = new Set()
+  await page.route(/toefl-tts|undefined$/, (route) => {
+    played.add(new URL(route.request().url()).pathname)
+    return route.fulfill({ contentType: 'audio/wav', body: wav })
+  })
+
+  await signIn(page, 'student')
+  await page.goto(`/courses/${courseId}?lesson=6`)
+  const block = page.locator('.toefl-block').first()
+  await block.getByRole('button', { name: 'Test Mode' }).click()
+  await block.getByRole('button', { name: 'Start' }).click()
+  await expect(block.getByText('The questions appear after the audio.')).toBeVisible()
+  await block.locator('.toefl-play').click()
+  await expect(block.getByText(row.payload.questions[0].question)).toBeVisible({ timeout: 5000 })
+  expect([...played]).toEqual(['/uploads/toefl-tts/joined-test.wav'])
+})

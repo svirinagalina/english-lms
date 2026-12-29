@@ -12,6 +12,7 @@ import { TEST_3 } from './test3.js'
 import { EXTRA_3 } from './test3-full.js'
 import { TEST_4 } from './test4.js'
 import { EXTRA_4 } from './test4-full.js'
+import { LISTENING_1, LISTENING_2, LISTENING_3, LISTENING_4 } from './test-listening.js'
 import { COMPLETE_WORDS_2, DAILY_LIFE_2, ACADEMIC_PASSAGES_2 } from './reading2.js'
 import { CHOOSE_RESPONSE_2, CONVERSATIONS_2, ANNOUNCEMENTS_2, ACADEMIC_TALKS_2 } from './listening2.js'
 import { BUILD_SENTENCE_2, EMAILS_2, DISCUSSIONS_2 } from './writing2.js'
@@ -53,8 +54,8 @@ export const LESSONS = [
   typeLesson('Writing: Academic Discussion', 'discussion', [...DISCUSSIONS, ...DISCUSSIONS_2, ...DISCUSSIONS_3]),
   typeLesson('Speaking: Listen and Repeat', 'listen-repeat', [...LISTEN_REPEAT, ...LISTEN_REPEAT_2, ...LISTEN_REPEAT_3]),
   typeLesson('Speaking: Take an Interview', 'interview', [...INTERVIEWS, ...INTERVIEWS_2, ...INTERVIEWS_3]),
-  { title: 'Simulation Test 1', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_1, EXTRA_1) }] },
-  { title: 'Simulation Test 2', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_2, EXTRA_2) }] },
-  { title: 'Simulation Test 3', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_3, EXTRA_3) }] },
-  { title: 'Simulation Test 4', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_4, EXTRA_4) }] },
+  { title: 'Simulation Test 1', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_1, EXTRA_1, LISTENING_1) }] },
+  { title: 'Simulation Test 2', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_2, EXTRA_2, LISTENING_2) }] },
+  { title: 'Simulation Test 3', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_3, EXTRA_3, LISTENING_3) }] },
+  { title: 'Simulation Test 4', type: 'practice', blocks: [{ type: 'toefl-test', payload: extendTest(TEST_4, EXTRA_4, LISTENING_4) }] },
 ]

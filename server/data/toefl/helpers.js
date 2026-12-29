@@ -23,6 +23,11 @@ export function q(question, options, answer, explain = '') {
   return { question, options: shown, answer: shown.indexOf(answer), explain }
 }
 
+// Listening written with the right answer first: a question, and a spoken line
+// with its possible replies. (Rules for new texts: top of listening.js.)
+export const ask = (question, right, w1, w2, w3, explain = '') => q(question, [right, w1, w2, w3], right, explain)
+export const reply = (prompt, right, w1, w2, w3, explain = '') => ({ prompt, ...q('', [right, w1, w2, w3], right, explain) })
+
 // Complete the Words: every {{word}} loses its second half. Checks there
 // are exactly ten gaps and none is a one-letter word.
 export function cw(title, text, extra = {}) {
@@ -69,11 +74,13 @@ function mergeModule(base = [], extra = []) {
   return out.sort((a, b) => ORDER.indexOf(a.task) - ORDER.indexOf(b.task))
 }
 
-export function extendTest(test, extra) {
+// `listening` replaces the first and the harder second listening module
+// (test-listening.js); the easier second module stays in the test files.
+export function extendTest(test, extra, listening) {
   const sections = { ...test.sections }
   for (const s of ['reading', 'listening']) {
     const sec = { ...sections[s] }
-    for (const m of ['routing', 'upper', 'lower']) sec[m] = mergeModule(sec[m], extra[s]?.[m])
+    for (const m of ['routing', 'upper', 'lower']) sec[m] = s === 'listening' && listening?.[m] ? listening[m] : mergeModule(sec[m], extra[s]?.[m])
     if (extra[s]?.intro) sec.intro = extra[s].intro
     sections[s] = sec
   }

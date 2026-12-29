@@ -55,11 +55,15 @@ export function TimerBadge({ left, total }) {
   return <span className={`toefl-timer ${left <= 30 ? 'low' : ''}`}>⏱ {fmtTime(Math.max(0, left))}</span>
 }
 
-const parseScript = (script) =>
-  String(script ?? '').split('\n').filter((l) => l.trim()).map((line) => {
+// A line without a name is the same speaker's next paragraph.
+const parseScript = (script) => {
+  let speaker = '_narrator'
+  return String(script ?? '').split('\n').filter((l) => l.trim()).map((line) => {
     const m = line.match(/^([A-Za-z][A-Za-z.\s]{0,24}):\s*(.*)$/)
-    return m ? { speaker: m[1].trim(), text: m[2] } : { speaker: '_narrator', text: line }
+    if (m) speaker = m[1].trim()
+    return { speaker, text: m ? m[2] : line }
   })
+}
 export const scriptLines = parseScript
 
 // Plays a script: generated audio lines ({speaker, text, url}) if present,
@@ -71,6 +75,8 @@ export function Listen({ script, audio, once = false, label = 'Play', onEnded, s
   const runRef = useRef(0) // a stopped or replaced playback must not finish later
   const guardRef = useRef(null)
   const lines = audio?.length ? audio : parseScript(script)
+  // A joined dialogue is one file on its first line; the rest is only text.
+  const files = lines.filter((l) => l.url)
   useEffect(() => () => { runRef.current++; clearTimeout(guardRef.current); audioRef.current?.pause(); stopSpeaking() }, [])
 
   const finish = (run) => {
@@ -82,13 +88,13 @@ export function Listen({ script, audio, once = false, label = 'Play', onEnded, s
   const stop = () => { runRef.current++; clearTimeout(guardRef.current); audioRef.current?.pause(); stopSpeaking(); setState('idle'); stopOther = null }
   const playFile = (run, i) => {
     if (run !== runRef.current) return
-    if (i >= lines.length) { finish(run); return }
+    if (i >= files.length) { finish(run); return }
     if (!audioRef.current) audioRef.current = new Audio()
     const el = audioRef.current
-    el.src = lines[i].url
+    el.src = files[i].url
     el.volume = 1
     // A short pause between speakers, like a real conversation.
-    el.onended = () => setTimeout(() => playFile(run, i + 1), lines[i + 1]?.speaker !== lines[i].speaker ? 350 : 120)
+    el.onended = () => setTimeout(() => playFile(run, i + 1), files[i + 1]?.speaker !== files[i].speaker ? 350 : 120)
     el.onerror = () => playFile(run, i + 1)
     el.play().catch(() => {
       // Autoplay refused before any sound: let the student press Play.
@@ -100,7 +106,7 @@ export function Listen({ script, audio, once = false, label = 'Play', onEnded, s
     stopOther = stop
     const run = ++runRef.current
     setState('playing')
-    if (audio?.length) { playFile(run, 0); return }
+    if (files.length) { playFile(run, 0); return }
     // The browser's voice sometimes never reports the end; don't let that
     // keep the questions hidden — give up after ~1.5× the expected length.
     const words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0)
@@ -120,7 +126,7 @@ export function Listen({ script, audio, once = false, label = 'Play', onEnded, s
       {showScript && (
         <details className="toefl-script">
           <summary>Script</summary>
-          {lines.map((l, i) => <div key={i}>{l.speaker !== '_narrator' ? <b>{l.speaker}: </b> : null}{l.text}</div>)}
+          {lines.map((l, i) => <div key={i}>{l.speaker !== '_narrator' && l.speaker !== lines[i - 1]?.speaker ? <b>{l.speaker}: </b> : null}{l.text}</div>)}
         </details>
       )}
     </div>

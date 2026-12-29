@@ -1,146 +1,133 @@
-import { q } from './helpers.js'
+import { ask } from './helpers.js'
+import { CR_SETS_4_6 } from './cr-sets.js'
 
-// Listening, practice sets 4–6.
+// Listening, practice sets 4–6 (rewritten 2026-12-29, level B2–C1; the rules
+// are at the top of listening.js). The right answer comes first here.
 
-const cr = (prompt, options, answer, explain) => ({ prompt, ...q('', options, answer, explain) })
-
-export const CHOOSE_RESPONSE_2 = [
-  {
-    task: 'choose-response', title: 'Choose a Response · Practice 4', timeSec: 240,
-    items: [
-      cr('When are you planning to start your internship?', ['Right after finals in June.', 'At a big tech company.', 'I planned it carefully.', 'It starts with an interview.'], 'Right after finals in June.', '«When…?» → время.'),
-      cr('This printer only prints in black and white.', ['The one in the library prints in color.', 'I like black and white films.', 'It printed my essay.', 'White is my favorite color.'], 'The one in the library prints in color.', 'Проблема → решение (где найти цветной принтер).'),
-      cr('How about joining us for dinner on Saturday?', ['I\'d love to — what time?', 'I joined last year.', 'Dinner was delicious.', 'On Saturdays I sleep.'], 'I\'d love to — what time?', '«How about…?» — приглашение → согласие и уточнение.'),
-      cr('Did the professor accept your late assignment?', ['Yes, but she took off five points.', 'The assignment was on history.', 'I accept your apology.', 'It was very late at night.'], 'Yes, but she took off five points.', 'Yes/No-вопрос → «да» + деталь.'),
-      cr('I can\'t decide which elective to take.', ['What are you interested in?', 'Elections are in November.', 'I decided yesterday.', 'Take it easy.'], 'What are you interested in?', 'Сомнение → встречный полезный вопрос. «Elections» — созвучная ловушка.'),
-      cr('Excuse me, is anyone using this computer?', ['No, it\'s free.', 'Computers are expensive.', 'I use it for games.', 'Excuse me too.'], 'No, it\'s free.', '«Кто-то пользуется?» → «нет, свободен».'),
-      cr('Who do I talk to about changing my room?', ['You should contact the housing office.', 'I changed my room last year.', 'The room is on the third floor.', 'Talk to me later.'], 'You should contact the housing office.', '«Who…?» → кто/какой отдел.'),
-      cr('I hear the new dining hall is finally open.', ['Let\'s try it for lunch today.', 'I can hear you.', 'The hall is very long.', 'It opened the door.'], 'Let\'s try it for lunch today.', 'Новость → предложение.'),
-    ],
-  },
-  {
-    task: 'choose-response', title: 'Choose a Response · Practice 5', timeSec: 240,
-    items: [
-      cr('Would you like me to proofread your essay?', ['That would be really helpful, thanks.', 'I would like an essay.', 'Proof is important.', 'I read it twice.'], 'That would be really helpful, thanks.', 'Предложение помощи → благодарность.'),
-      cr('Why is the gym closed today?', ['They\'re replacing the floor.', 'It closes at ten.', 'I go to the gym every day.', 'Because I\'m tired.'], 'They\'re replacing the floor.', '«Why…?» → причина.'),
-      cr('Haven\'t you already handed in your application?', ['Not yet — I\'m still waiting for a reference letter.', 'I handed it to my friend.', 'The application is online.', 'Yes, I have a hand.'], 'Not yet — I\'m still waiting for a reference letter.', 'Отрицательный вопрос → честный ответ + причина.'),
-      cr('The lecture hall is way too cold.', ['I know — I should have brought a sweater.', 'The lecture was interesting.', 'Cold drinks are nice.', 'It\'s the biggest hall.'], 'I know — I should have brought a sweater.', 'Жалоба → согласие.'),
-      cr('Which bus goes to the airport?', ['The number 40, from the main gate.', 'It goes every hour.', 'The airport is big.', 'I flew there.'], 'The number 40, from the main gate.', '«Which…?» → конкретный вариант.'),
-      cr('Do you mind if I record the lecture?', ['Go ahead, as long as it\'s for your own notes.', 'I don\'t remember the lecture.', 'I recorded a song.', 'Yes, I\'m minding it.'], 'Go ahead, as long as it\'s for your own notes.', '«Do you mind if…?» — просьба разрешения → разрешение с условием.'),
-      cr('It looks like it\'s going to rain.', ['Then let\'s study inside today.', 'It looked nice.', 'Rain is water.', 'I\'m going there.'], 'Then let\'s study inside today.', 'Наблюдение → вывод/план.'),
-      cr('How many credits are you taking this semester?', ['Fifteen, same as last time.', 'I took a lot of notes.', 'Credit cards are useful.', 'This semester is short.'], 'Fifteen, same as last time.', '«How many…?» → число.'),
-    ],
-  },
-  {
-    task: 'choose-response', title: 'Choose a Response · Practice 6', timeSec: 240,
-    items: [
-      cr('Are you free to meet with your group on Tuesday?', ['Only after four o\'clock.', 'The group is free.', 'Tuesday is a nice day.', 'I met them.'], 'Only after four o\'clock.', 'Вопрос о свободном времени → ограничение по времени.'),
-      cr('I just got an email saying my scholarship was renewed!', ['Congratulations — that\'s great news!', 'I renewed my passport.', 'Emails are fast.', 'Scholarships are for students.'], 'Congratulations — that\'s great news!', 'Хорошая новость → поздравление.'),
-      cr('Where should I put these boxes?', ['Just leave them by the door.', 'They\'re very heavy boxes.', 'I put them on yesterday.', 'Boxes are made of paper.'], 'Just leave them by the door.', '«Where…?» → место.'),
-      cr('Weren\'t you supposed to present today?', ['It got moved to next week.', 'I was supposed to.', 'The present was nice.', 'Today is Monday.'], 'It got moved to next week.', 'Удивление → объяснение изменения. «present» (подарок) — ловушка.'),
-      cr('Can you show me how to use the scanner?', ['Sure, it\'s pretty simple.', 'I scanned it.', 'The scanner is new.', 'You can show me.'], 'Sure, it\'s pretty simple.', 'Просьба → согласие.'),
-      cr('What did you think of the guest speaker?', ['She was inspiring, but a bit long.', 'She spoke in the main hall.', 'I think so.', 'The guest arrived late.'], 'She was inspiring, but a bit long.', 'Вопрос о мнении → оценка.'),
-      cr('Let\'s take a short break.', ['Good idea, I need some coffee.', 'I broke it.', 'The break is long.', 'It\'s very short.'], 'Good idea, I need some coffee.', 'Предложение → согласие.'),
-      cr('Is the bookstore still selling used textbooks?', ['Only until the end of the week.', 'Books are for reading.', 'I sold my bike.', 'It\'s a big store.'], 'Only until the end of the week.', 'Yes/No-вопрос → косвенный ответ с ограничением.'),
-    ],
-  },
-]
+export const CHOOSE_RESPONSE_2 = CR_SETS_4_6
 
 export const CONVERSATIONS_2 = [
   {
-    task: 'conversation', title: 'Conversation · Practice 4', timeSec: 60,
-    context: 'Listen to a conversation between two students.',
-    script: 'Man: Priya, did you get the email about the group presentation?\nWoman: Yes. It\'s on Monday, right? I thought we had another week.\nMan: So did I. Apparently the professor moved all the presentations forward because of the holiday.\nWoman: Well, I\'ve finished my slides on the history section. What about yours?\nMan: Not even close. I still need data for the charts.\nWoman: Why don\'t we meet tomorrow morning? I can help you find the numbers, and then we can practice the whole thing together.',
+    task: 'conversation', title: 'Conversation · Practice 4', timeSec: 60, genders: { Man: 'male', Woman: 'female' },
+    context: `Listen to a conversation between two students.`,
+    script: `Man: Priya, have you looked at the shared document this morning?
+Woman: No, why? Did Kevin finally add his section?
+Man: He did. And it's good, actually. It's just that it's four pages long, and the entire report is supposed to be ten.
+Woman: Four? We agreed on two each. What did he put in there?
+Man: Everything. There's a whole page on the history of the company, which, I mean, it's interesting, but nobody asked for it.
+Woman: Well, I don't want to be the one to cut it. Last time I touched his writing, he didn't speak to me for a week.
+Man: What if we don't cut it? We could move the history into an appendix. It doesn't count toward the limit, and he gets to keep every word.
+Woman: Oh, that's clever. You tell him, though. He likes you.`,
     questions: [
-      q('What surprised the students?', ['Their presentation date was moved earlier', 'Their professor cancelled the presentation', 'Their group was changed', 'Their topic was rejected'], 'Their presentation date was moved earlier', 'Detail: «moved all the presentations forward».'),
-      q('What does the woman offer to do?', ['Help the man finish his part', 'Present the man\'s section', 'Ask the professor for more time', 'Write the history section again'], 'Help the man finish his part', 'Offer: «I can help you find the numbers».'),
+      ask(`What is the problem with Kevin's section?`, `It takes up too much of the report`, `It was added after the deadline had passed`, `It repeats what the others have written`, `It is written in a careless style`, `Четыре страницы вместо двух при лимите в десять. О качестве сказано: «it's good, actually».`),
+      ask(`Why does the woman say, "he didn't speak to me for a week"?`, `To explain why she won't edit his work`, `To complain that Kevin is hard to reach`, `To suggest that Kevin leave the group`, `To show that Kevin works very slowly`, `Он обиделся на правки, поэтому она не хочет сокращать сама.`),
     ],
   },
   {
-    task: 'conversation', title: 'Conversation · Practice 5', timeSec: 60,
-    context: 'Listen to a conversation between a student and a professor.',
-    genders: { Student: 'male', Professor: 'female' },
-    script: 'Student: Professor Grant, I wanted to ask about my grade on the midterm. I got a C, and I really thought I knew the material.\nProfessor: Let\'s take a look. Hmm, your answers to the multiple-choice questions were mostly right. The problem was the essay question. You described the theory, but you didn\'t apply it to the case study, which is what the question asked.\nStudent: Oh. I guess I didn\'t read the question carefully enough.\nProfessor: It happens. For the final, try underlining the key verbs in each question — "describe," "compare," "apply." And if you want, bring me an outline of a practice essay next week.',
+    task: 'conversation', title: 'Conversation · Practice 5', timeSec: 60, genders: { Student: 'male', Professor: 'female' },
+    context: `Listen to a conversation between a student and a professor.`,
+    script: `Student: Professor Grant, I was hoping we could talk about my midterm. I honestly don't understand the grade.
+Professor: Sure. Do you have it with you? Ah, yes, I remember this one. You clearly know the theory. I could tell that from the first paragraph.
+Student: That's why I was surprised. I couldn't find a single mistake marked.
+Professor: Because there isn't one. Look at the question again. What does it ask you to do?
+Student: "Use the theory to explain the case below." Oh. I never actually got to the case, did I?
+Professor: You got there in the last two lines. I gave you as much credit for those as I could.
+Student: So if I'd written half as much about the theory...
+Professor: You'd have had time for the part that counts. Let's not waste a good mistake, though. Take last year's question, spend five minutes on an outline, just an outline, and bring it to me on Monday.`,
     questions: [
-      q('Why did the student get a low grade?', ['He did not do what the essay question asked', 'He got most multiple-choice questions wrong', 'He did not finish the exam', 'He studied the wrong theory'], 'He did not do what the essay question asked', 'Detail: «you didn\'t apply it to the case study».'),
-      q('What does the professor suggest?', ['Paying attention to the key words in each question', 'Retaking the midterm', 'Reading a different textbook', 'Skipping the essay question'], 'Paying attention to the key words in each question', 'Advice: «underlining the key verbs».'),
+      ask(`Why did the student receive a low grade?`, `He hardly addressed what the question asked`, `He misunderstood an important part of the theory`, `He made several mistakes that were not marked`, `He ran out of time before writing about the theory`, `Теорию он знает и описал слишком подробно, а до случая почти не дошёл.`),
+      ask(`Why does the professor want the student to write only an outline?`, `To practice planning an answer`, `To raise his grade on the midterm`, `To save her some time on marking`, `To review the theory once more`, `Его ошибка — распределение времени и плана, а не знания.`),
     ],
   },
   {
-    task: 'conversation', title: 'Conversation · Practice 6', timeSec: 60,
-    context: 'Listen to a conversation between a student and an employee at the campus health center.',
-    genders: { Student: 'female', Employee: 'male' },
-    script: 'Student: Hi, I\'d like to make an appointment. I\'ve had a sore throat for almost a week.\nEmployee: Okay. The earliest appointment with a doctor is Thursday afternoon. But our nurse has a walk-in clinic today until four, if you\'d like to be seen sooner.\nStudent: Today would be better. Do I need my insurance card?\nEmployee: Just your student ID. Students are covered automatically.\nStudent: Great. I have a class until two-thirty, so I\'ll come right after that.',
+    task: 'conversation', title: 'Conversation · Practice 6', timeSec: 60, genders: { Student: 'female', Employee: 'male' },
+    context: `Listen to a conversation between a student and an employee at the campus housing office.`,
+    script: `Student: Hi. I put in a request for a room change three weeks ago, and I haven't heard a thing.
+Employee: Three weeks is about normal, I'm afraid. What was the reason for the request?
+Student: My roommate's a drummer. In theory, she only practices in the music building. In theory. I haven't slept since September.
+Employee: I see. Well, noise requests go to the bottom of the pile unless there's been a report from your resident advisor. Has there?
+Student: I didn't want to get her in trouble. She's actually really nice.
+Employee: It's not a complaint against her. It just tells us that you tried to work things out first. Without it, honestly, you could be waiting until January.
+Student: And with it?
+Employee: I moved someone last Friday, and she'd filed hers on the Tuesday.`,
     questions: [
-      q('Why does the student come to the health center?', ['She has been sick for several days', 'She needs a new insurance card', 'She wants to work as a nurse', 'She lost her student ID'], 'She has been sick for several days', 'Main idea: «I\'ve had a sore throat for almost a week».'),
-      q('What will the student most likely do?', ['Visit the walk-in clinic this afternoon', 'Wait for the appointment on Thursday', 'Go to class and skip the clinic', 'Buy medicine at a pharmacy'], 'Visit the walk-in clinic this afternoon', 'Next action: «I\'ll come right after that».'),
+      ask(`Why has the student not spoken to her resident advisor?`, `She was worried about the effect on her roommate`, `She did not know that a report was required`, `She expected the housing office to contact her`, `She had already solved the problem by herself`, `«I didn't want to get her in trouble»: боялась навредить соседке.`),
+      ask(`What does the employee imply about filing a report?`, `It would speed things up considerably`, `It would go on her roommate's record`, `It is the only way to change rooms`, `It has to be done on a Tuesday`, `Пример: подала во вторник, переехала в пятницу. «Only way» неверно: можно ждать до января.`),
     ],
   },
 ]
 
 export const ANNOUNCEMENTS_2 = [
   {
-    task: 'announcement', title: 'Announcement · Practice 4', timeSec: 60,
-    context: 'Listen to an announcement in a class.',
-    script: 'Professor: Before you go — the course evaluation survey is now open online. It takes about ten minutes, and it\'s completely anonymous; I only see the combined results after final grades are submitted. Your comments really do shape how I teach this course next year. Last year, for example, several of you asked for more practice problems, and that\'s why we now have weekly problem sets. The survey closes next Friday.',
+    task: 'announcement', title: 'Announcement · Practice 4', timeSec: 60, genders: { Professor: 'male' },
+    context: `Listen to an announcement in a class.`,
+    script: `Professor: Before you pack up, the course evaluations opened this morning. I know, I know, you get one of these for every class, and you assume they go straight into a drawer. So let me tell you about last year. Two-thirds of the group wrote that the weekly quizzes made them anxious and taught them nothing. I didn't enjoy reading that. But you'll have noticed that you're not taking weekly quizzes. That said, "great class" doesn't help me, and neither does "boring." Tell me which week lost you, and why. It's anonymous, and I can't open the results until your grades are in, so you can afford to be honest. It closes on Sunday.`,
     questions: [
-      q('What is the main purpose of the announcement?', ['To encourage students to complete a survey', 'To explain the final exam', 'To introduce weekly problem sets', 'To announce final grades'], 'To encourage students to complete a survey', 'Purpose: survey is open — please complete it.'),
-      q('Why does the professor mention the weekly problem sets?', ['To show that student feedback leads to changes', 'To remind students to do their homework', 'To complain about last year\'s students', 'To explain why the survey is anonymous'], 'To show that student feedback leads to changes', 'Purpose of example: отзывы реально меняют курс.'),
+      ask(`Why does the professor mention the weekly quizzes?`, `To show that he acts on what students write`, `To explain how this year's grades are calculated`, `To announce that quizzes will begin next week`, `To suggest that last year's group was lazy`, `Студенты пожаловались, и тестов больше нет. Это довод: отзывы работают.`),
+      ask(`What kind of comments does the professor want?`, `Detailed criticism of particular weeks`, `Short answers that are easy to compare`, `Suggestions for a new type of quiz`, `Positive remarks about the class`, `«Tell me which week lost you, and why». Общие слова не помогают.`),
     ],
   },
   {
-    task: 'announcement', title: 'Announcement · Practice 5', timeSec: 60,
-    context: 'Listen to an announcement at the student union.',
-    script: 'Announcer: Attention, please. The international food festival, which was scheduled for this afternoon on the main lawn, has been moved indoors to the student union ballroom because of the strong winds. All the food stalls and performances will go ahead as planned, starting at three o\'clock. Volunteers are asked to come to the ballroom at two to help set up the tables. Entry is free, but bring your own reusable cup if you can — we\'re trying to reduce waste.',
+    task: 'announcement', title: 'Announcement · Practice 5', timeSec: 60, genders: { Announcer: 'female' },
+    context: `Listen to an announcement at the student union.`,
+    script: `Announcer: Your attention, please. For those of you here for the international food festival, there's been a change of plan. You may have noticed that the tents on the main lawn are no longer where we put them. Given the wind, we're moving everything into the ballroom upstairs. The performances will start at three, as advertised. The food will take a little longer, because the kitchen up there can only handle four teams at a time, so please don't all arrive hungry at three o'clock. If you're on one of the cooking teams, find Marisol at the ballroom door; she has the new order. And if you were planning to volunteer for the cleanup on the lawn, we could use you now rather than at six.`,
     questions: [
-      q('Why has the festival been moved?', ['The weather is bad', 'The lawn is being repaired', 'Too many people are expected', 'The performers asked for a stage'], 'The weather is bad', '«because of the strong winds».'),
-      q('What are attendees asked to bring?', ['A reusable cup', 'An entry ticket', 'Food to share', 'A student ID'], 'A reusable cup', '«bring your own reusable cup».'),
+      ask(`What does the speaker imply about the food?`, `It will not all be ready at the same time`, `It will be served outside, as was planned`, `There will be less of it than was advertised`, `It has to be finished before the performances`, `Кухня вмещает четыре команды за раз, поэтому еда будет появляться постепенно.`),
+      ask(`Why are cleanup volunteers needed earlier than planned?`, `The wind has left things out of place`, `The festival is going to finish early`, `The ballroom has not been prepared yet`, `Too few people signed up for the evening`, `Палатки «no longer where we put them» = их разбросало ветром, лужайку надо убирать сейчас.`),
     ],
   },
   {
-    task: 'announcement', title: 'Announcement · Practice 6', timeSec: 60,
-    context: 'Listen to an announcement at the beginning of a lab session.',
-    script: 'Lab instructor: Good morning. Before we begin today\'s experiment, a safety reminder. Last week, two people left their gas burners on after leaving the bench. That\'s extremely dangerous. From now on, before you leave your station — even for a minute — turn the burner off and tell your partner. Also, the eyewash station has been moved; it\'s now next to the back door, not by the windows. Please take a moment to find it before we start.',
+    task: 'announcement', title: 'Announcement · Practice 6', timeSec: 60, genders: { 'Lab instructor': 'female' },
+    context: `Listen to an announcement at the beginning of a lab session.`,
+    script: `Lab instructor: Morning, everyone. Goggles on, and then give me two minutes. You'll see that your benches have been rearranged. On Tuesday, someone in the other section stepped away to answer a message and left a burner on beside a stack of paper towels. Nobody was hurt, but it was a matter of luck, and I don't like depending on luck. So from today, two rules. If you leave your bench, for any reason, the flame goes off. Not "down." Off. And phones stay in the lockers, which some of you will find harder than the chemistry. The eyewash station has moved as well. It used to be by the windows, and by the windows is where you'll run if you haven't found the new one. So find it now, before we light anything.`,
     questions: [
-      q('What problem does the instructor mention?', ['Some students left equipment running', 'Some students broke the eyewash station', 'Some students arrived late', 'Some students did not wear goggles'], 'Some students left equipment running', '«left their gas burners on».'),
-      q('What does the instructor ask students to do before starting?', ['Find the new location of the eyewash station', 'Open the windows', 'Change partners', 'Clean their benches'], 'Find the new location of the eyewash station', '«take a moment to find it before we start».'),
+      ask(`Why does the instructor describe what happened on Tuesday?`, `To explain why the rules have changed`, `To praise the way students reacted`, `To identify the person responsible`, `To show how to put out a small fire`, `Случай в другой группе — причина новых правил.`),
+      ask(`Why does the instructor mention the windows?`, `Students might go to the wrong place in an emergency`, `The windows must be opened before the experiment`, `The benches used to block the way to the windows`, `Paper towels are now kept beside the windows`, `По привычке побегут туда, где станция была раньше. Поэтому её нужно найти заранее.`),
     ],
   },
 ]
 
 export const ACADEMIC_TALKS_2 = [
   {
-    task: 'academic-talk', title: 'Academic Talk · Practice 4', timeSec: 100,
-    context: 'Listen to part of a talk in a geology class.',
-    script: 'Professor: Let\'s talk about how caves form. Most large caves are found in limestone, a rock made mostly of calcium carbonate. Now, rainwater isn\'t pure water. As it falls through the air and soaks through soil, it picks up carbon dioxide and becomes slightly acidic — think of it as a very weak version of soda water.\nThis weak acid slowly dissolves limestone. It follows cracks in the rock, widening them over thousands of years until they become passages and chambers. That\'s why caves often form along existing fractures.\nThe process can also run in reverse. When water dripping from a cave ceiling loses some of its carbon dioxide to the air, calcium carbonate comes back out of the water and is deposited. Drop by drop, this builds the formations we call stalactites, hanging from the ceiling, and stalagmites, rising from the floor.',
+    task: 'academic-talk', title: 'Academic Talk · Practice 4', timeSec: 120, genders: { Professor: 'male' },
+    context: `Listen to part of a talk in a geology class.`,
+    script: `Professor: You all know the standard story of how caves form. Rainwater picks up carbon dioxide as it passes through the soil, it becomes a weak acid, and over a very long time it eats its way down through limestone. That's true of the great majority of caves, and if I asked you about it on an exam, you'd get full marks. But I'd like to show you some caves that don't fit.
+Carlsbad Cavern, in New Mexico, has a chamber big enough to hold several football fields. It sits in a desert. Now, you could argue that the climate used to be wetter, and it was. But there's something else. A cave carved by running water normally shows signs of it, the way a riverbed does: channels, gravel, a recognizable direction of flow. In Carlsbad, geologists found almost none of that. What they did find was gypsum. Huge blocks of it, on the cave floor.
+That turned out to be the clue. Gypsum is what you're left with when sulfuric acid reacts with limestone. And sulfuric acid doesn't come from rain. In this case, the source was gas rising from oil deposits deep below. When the gas met water containing oxygen, it formed an acid that's far stronger than anything soil can produce. So this cave was dissolved from below, not from above.
+Why should you care? Partly because these caves are rare and spectacular. But mostly because of what it says about evidence. The gypsum had been noticed long before anyone understood it. People walked past it, wrote it down, and moved on, because everybody already knew how caves form.`,
     questions: [
-      q('What is the talk mainly about?', ['How limestone caves and their formations develop', 'Why rainwater is harmful to people', 'How soda water is made', 'Where the largest caves in the world are'], 'How limestone caves and their formations develop', 'Main idea.'),
-      q('Why does the professor mention soda water?', ['To help explain that rainwater is slightly acidic', 'To describe a laboratory experiment', 'To show that caves contain gas', 'To explain how stalactites taste'], 'To help explain that rainwater is slightly acidic', 'Purpose: сравнение для понятности.'),
-      q('According to the professor, why do caves often form along cracks?', ['Acidic water flows through cracks and widens them', 'Cracks are where limestone is hardest', 'Animals dig along cracks', 'Earthquakes create caves directly'], 'Acidic water flows through cracks and widens them', 'Detail.'),
-      q('How are stalactites formed?', ['Calcium carbonate is deposited from dripping water', 'Limestone is dissolved by acid', 'Rocks fall from the ceiling', 'Water freezes on the ceiling'], 'Calcium carbonate is deposited from dripping water', 'Detail: обратный процесс — осаждение.'),
+      ask(`What is the main purpose of the talk?`, `To describe an exception to a familiar explanation`, `To prove that the usual account of caves is wrong`, `To explain why most large caves are in deserts`, `To compare the size of several famous caves`, `Обычная теория верна для большинства пещер. Карлсбад — исключение.`),
+      ask(`Why does the professor mention a riverbed?`, `To suggest what was missing from Carlsbad Cavern`, `To explain where the gypsum had come from`, `To show that the desert once had many rivers`, `To describe the shape of the largest chamber`, `Следов текущей воды, как в русле реки, в пещере почти нет.`),
+      ask(`According to the professor, what formed Carlsbad Cavern?`, `An acid produced by gas from deep underground`, `Rainwater that had passed through thick soil`, `Oil flowing slowly through cracks in the rock`, `Blocks of gypsum that collapsed and broke`, `Газ из нефтяных залежей + вода с кислородом = серная кислота.`),
+      ask(`What point does the professor make at the end?`, `People can overlook evidence that they do not expect`, `Geologists should record everything that they find`, `Rare caves deserve better protection from visitors`, `New theories are usually accepted too quickly`, `Гипс видели и записывали, но не задумались: «все и так знали, как образуются пещеры».`),
     ],
   },
   {
-    task: 'academic-talk', title: 'Academic Talk · Practice 5', timeSec: 100,
-    context: 'Listen to part of a talk in a business class.',
-    script: 'Professor: Today I want to introduce a concept called the "decoy effect." Imagine a coffee shop that sells a small coffee for three dollars and a large one for five. Many customers choose the small one. Now the shop adds a medium size for four dollars and seventy cents. Suddenly, a lot more people buy the large. Why? The medium is the decoy. Almost no one buys it, but it makes the large look like a great deal by comparison — only thirty cents more!\nThe key idea is that people rarely judge value in absolute terms. We compare options with each other. Companies use this in subscriptions, restaurant menus, even real estate. As consumers, the lesson is to ask yourself: would I still choose this option if the decoy weren\'t there?',
+    task: 'academic-talk', title: 'Academic Talk · Practice 5', timeSec: 120, genders: { Professor: 'female' },
+    context: `Listen to part of a talk in a business class.`,
+    script: `Professor: Here's a menu. A small popcorn costs three dollars, and a large costs seven. In a well-known classroom demonstration, most people buy the small. Now add a third option, a medium, for six fifty. Nobody in their right mind wants the medium. And yet, once it's on the board, a lot of people switch to the large. For fifty cents more, look how much you get! The medium is what we call a decoy. It's there to be rejected.
+What makes this interesting is that it breaks a rule. If you prefer small to large, then adding an option you don't want shouldn't change your mind. Economists had assumed as much for a long time. The decoy suggests that we don't walk into the shop with a price in our heads. We build one on the spot, out of whatever we're shown.
+So, should you all rush out and add a terrible product to your price list? Not so fast. When researchers tried to repeat these studies under more realistic conditions, the effect often shrank, and sometimes it disappeared. It works best when the choices are presented as neat numbers in a table, so that you can see at a glance that one option beats another. Give people actual popcorn to look at, or a brand they already love, and the decoy loses much of its power.
+I still teach it, and I'll tell you why. It's a good reminder that comparisons are designed by somebody. But if a consultant offers to double your sales with one weird price, keep your hand on your wallet.`,
     questions: [
-      q('What is the main topic of the talk?', ['How an extra option can influence people\'s choices', 'Why coffee prices are rising', 'How to open a coffee shop', 'Why people prefer small sizes'], 'How an extra option can influence people\'s choices', 'Main idea: decoy effect.'),
-      q('What is the role of the medium coffee in the example?', ['It makes the large coffee seem like better value', 'It is the most popular choice', 'It replaces the small coffee', 'It brings the shop the most profit'], 'It makes the large coffee seem like better value', 'Detail/function of example.'),
-      q('According to the professor, how do people usually judge value?', ['By comparing options with one another', 'By looking only at the lowest price', 'By asking other customers', 'By considering quality alone'], 'By comparing options with one another', '«We compare options with each other».'),
-      q('What advice does the professor give consumers?', ['Consider whether you would choose the same thing without the decoy', 'Always buy the largest size', 'Avoid subscriptions completely', 'Buy the middle option'], 'Consider whether you would choose the same thing without the decoy', 'Совет в конце лекции.'),
+      ask(`What is the main topic of the talk?`, `How an unattractive option can affect choices, and its limits`, `Why customers generally prefer to buy the cheapest product`, `How to calculate the best price for three different sizes`, `Why economists no longer study the behavior of shoppers`, `Эффект приманки плюс его ограничения.`),
+      ask(`What does the professor mean when she says the medium is "there to be rejected"?`, `Its purpose is to make another option look better`, `It should be removed because it does not sell`, `It is offered only to customers who complain`, `Its price was set too high by mistake`, `Средний размер не должен продаваться, он делает большой выгодным на вид.`),
+      ask(`According to the professor, when is the effect strongest?`, `When options can be compared at a glance as numbers`, `When customers are already loyal to a certain brand`, `When customers can see the actual products`, `When the prices are higher than people expected`, `«Neat numbers in a table». Реальный товар и любимый бренд ослабляют эффект.`),
+      ask(`Why does the professor say, "keep your hand on your wallet"?`, `To warn students about exaggerated claims`, `To recommend spending less on snacks`, `To suggest that consultants earn too much`, `To explain how a decoy increases sales`, `Предупреждение: обещаниям удвоить продажи одной ценой верить не стоит.`),
     ],
   },
   {
-    task: 'academic-talk', title: 'Academic Talk · Practice 6', timeSec: 100,
-    context: 'Listen to part of a talk in a literature class.',
-    genders: { Professor: 'male' },
-    script: 'Professor: In the nineteenth century, many of the most famous novels were not first published as complete books. Charles Dickens, for instance, published most of his novels in monthly installments, each one about thirty pages long and sold cheaply. Readers waited eagerly for the next part, a bit like waiting for the next episode of a television series today.\nThis format shaped the writing itself. Dickens often ended an installment at a moment of suspense to make sure readers would buy the next one. And because he was writing while earlier parts were already being read, he could respond to his audience. When sales of one novel dropped, he famously sent a character to America to revive interest.\nSo when we read these novels today as single volumes, it\'s worth remembering that they were designed to be read slowly, over a year or more, with long pauses in between.',
+    task: 'academic-talk', title: 'Academic Talk · Practice 6', timeSec: 120, genders: { Professor: 'male' },
+    context: `Listen to part of a talk in a literature class.`,
+    script: `Professor: When people complain that Dickens is long, I sympathize, but I also think they're reading him wrong. Most of his novels came out in monthly parts, over about a year and a half. Imagine watching three seasons of a television series in one weekend and then complaining that it repeats itself. Of course it does. It was reminding you of what happened last month.
+Publishing in parts did more than stretch the story. For one thing, it changed who could read it. A complete novel cost more than many working people earned in a week. A single part cost a shilling, and a shilling was possible, particularly if several people shared.
+It also meant that Dickens was usually writing while the public was already reading. He was seldom more than a few numbers ahead. So when sales of Martin Chuzzlewit were disappointing, he could do something about it, and he packed his hero off to America. Scholars used to treat this as a slightly embarrassing story: the great artist chasing sales. I'd put it differently. A playwright hears the audience cough, and rewrites the scene. Nobody thinks less of the playwright. The monthly part gave a novelist something that novelists almost never have, which is a room full of people reacting.
+There was a price, naturally. He couldn't go back. If he realized in part twelve that he should have planted a clue in part three, it was too late; part three was on ten thousand kitchen tables. That's why his working notes are so interesting. For the later novels, he planned each number on a sheet of paper, with little questions to himself about who should appear and what should be held back until next time.`,
     questions: [
-      q('What is the talk mainly about?', ['How publishing novels in parts influenced how they were written', 'The life of Charles Dickens in America', 'Why nineteenth-century books were expensive', 'How television series are produced'], 'How publishing novels in parts influenced how they were written', 'Main idea.'),
-      q('Why does the professor compare installments to a television series?', ['To help students understand how readers experienced the novels', 'To argue that novels are better than television', 'To explain how Dickens earned money', 'To show that Dickens wrote for television'], 'To help students understand how readers experienced the novels', 'Purpose of comparison.'),
-      q('According to the professor, why did Dickens often end an installment with suspense?', ['To encourage readers to buy the next part', 'Because he did not know how the story would end', 'Because his editor required it', 'To make the books shorter'], 'To encourage readers to buy the next part', 'Detail.'),
-      q('What does the example of a character sent to America show?', ['Dickens changed his stories in response to his readers', 'Dickens traveled to America often', 'Readers preferred stories set in England', 'Dickens planned every detail in advance'], 'Dickens changed his stories in response to his readers', 'Inference: реакция на падение продаж.'),
+      ask(`What is the talk mainly about?`, `How publishing in parts shaped Dickens's novels`, `Why Dickens is more popular than other novelists`, `How the price of books changed over a century`, `Why Dickens decided to travel to America`, `Влияние ежемесячных выпусков: читатели, реакция публики, ограничения.`),
+      ask(`Why does the professor mention a television series?`, `To defend a feature that readers complain about`, `To argue that novels should be shorter today`, `To show that Dickens wrote mainly for money`, `To recommend a recent version of a novel`, `Повторы раздражают, если читать подряд, но выпуски выходили раз в месяц.`),
+      ask(`What is the professor's view of Dickens's response to poor sales?`, `It resembled what people accept in the theater`, `It was an embarrassing moment in his career`, `It showed that he did not plan his novels at all`, `It damaged the quality of his later novels`, `Сравнение с драматургом: он слышит зал и переписывает сцену, и это нормально.`),
+      ask(`What disadvantage of writing in parts does the professor describe?`, `Earlier sections could no longer be changed`, `Readers often lost interest before the end`, `Several people had to share a single copy`, `Notes for the later parts were often lost`, `«He couldn't go back»: часть три уже напечатана.`),
     ],
   },
 ]
