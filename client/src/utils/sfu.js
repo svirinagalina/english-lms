@@ -1,4 +1,5 @@
 import { AudioPresets, ConnectionState, ParticipantEvent, Room, RoomEvent, Track, VideoPresets, VideoQuality } from 'livekit-client'
+import { readAudioSending, soundIsNotArriving } from './publishCheck'
 
 // Calls through the media server (LiveKit on srv3, see server/src/sfu.js):
 // each person sends their sound and picture once, to the server, which
@@ -10,7 +11,7 @@ import { AudioPresets, ConnectionState, ParticipantEvent, Room, RoomEvent, Track
 //
 // The tracks are ours (the denoiser's output, the blurred camera): LiveKit
 // never stops or restarts them, and leaving the room leaves them running.
-export async function joinSfu({ url, token, onStream, onLeft, onState }) {
+export async function joinSfu({ url, token, onStream, onLeft, onState, onQualityLost }) {
   // adaptiveStream would pause video for elements LiveKit doesn't attach
   // itself (our <video>s use srcObject), so it stays off; dynacast stops
   // sending simulcast layers nobody watches.
@@ -132,6 +133,29 @@ export async function joinSfu({ url, token, onStream, onLeft, onState }) {
       // costs no sound — the loss that made a teacher's voice break up.
       ? { source: Track.Source.Microphone, red: true, stopMicTrackOnMute: false }
       : { source: Track.Source.Camera, simulcast: true, videoEncoding: { maxBitrate: 450_000, maxFramerate: 15 }, videoSimulcastLayers: [VideoPresets.h180] })
+  }
+
+  // The library's own rule — "quality lost" for 10 s, rebuild everything —
+  // cut the sound whenever only the camera stood still (publishCheck.js).
+  // Ours looks at the microphone for 10 s and rebuilds only when its sound
+  // goes out and the server gets none of it.
+  let checkingLost = false
+  const engine = room.engine
+  if (typeof engine?.scheduleLostQualityReconnect === 'function') {
+    engine.scheduleLostQualityReconnect = async () => {
+      if (checkingLost) return
+      checkingLost = true
+      try {
+        const look = async () => readAudioSending(await pubs.audio?.track?.getRTCStatsReport())
+        const before = await look()
+        await new Promise((resolve) => setTimeout(resolve, 10_000))
+        if (leaving || room.state !== ConnectionState.Connected) return
+        const after = await look()
+        const rebuild = soundIsNotArriving(before, after)
+        onQualityLost?.({ rebuild, sent: before.sent != null && after.sent != null ? after.sent - before.sent : null })
+        if (rebuild) engine.reconnect()
+      } catch { /* no stats: the browser notices a broken connection itself */ } finally { checkingLost = false }
+    }
   }
 
   // The stats of one remote person's audio, for the call's diagnostics.

@@ -874,11 +874,18 @@ export default function Call() {
           const { joinSfu } = await import('../utils/sfu')
           let self = null
           let wasConnected = false
+          let lostReportedAt = 0
           const sfu = await joinSfu({
             url: access.url,
             token: access.token,
             onStream: (identity, name, stream, screen) => setPeers((prev) => (!prev[identity] && !stream && !screen ? prev : { ...prev, [identity]: peerInfo.withMedia(identity, prev[identity], name, { stream, screen }) })),
             onLeft: (identity) => setPeers((prev) => { if (!prev[identity]) return prev; const next = { ...prev }; delete next[identity]; return next }),
+            // Once a minute at most: a hidden page can stay so for a whole lesson.
+            onQualityLost: ({ rebuild, sent }) => {
+              if (!rebuild && Date.now() - lostReportedAt < 60000) return
+              lostReportedAt = Date.now()
+              report(token, 'sfu.lost', rebuild ? 'rebuild' : 'kept', { sent, hidden: document.hidden, cameraOn: cameraOnRef.current })
+            },
             onState: (state, info) => {
               if (state === 'connected') wasConnected = true
               if (state !== 'connected') report(token, 'sfu.state', state, {})
