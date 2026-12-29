@@ -15,6 +15,7 @@ import { denoiseTrack, primeDenoiser, preloadDenoiser, isDenoiserSupported } fro
 import { isMobile, isHandheld, isLowPower, useNarrow } from '../utils/device'
 import { BACKGROUNDS } from '../backgrounds'
 import { createEchoMeter } from '../utils/echoMeter'
+import { createPeerInfo } from '../utils/peerInfo'
 import { onLocalPlayback } from '../utils/localPlayback'
 
 // The teacher's Drive audio for the board's Audio button (stable: the board loads it once).
@@ -860,6 +861,7 @@ export default function Call() {
 
       const socket = io({ withCredentials: true })
       socketRef.current = socket
+      const peerInfo = createPeerInfo()
 
       // Joins the media server room the server named in its join answer and
       // sends what we already send (the cleaned microphone, the camera or
@@ -875,7 +877,7 @@ export default function Call() {
           const sfu = await joinSfu({
             url: access.url,
             token: access.token,
-            onStream: (identity, name, stream, screen) => setPeers((prev) => (!prev[identity] && !stream && !screen ? prev : { ...prev, [identity]: { ...(prev[identity] ?? { name, muted: false }), stream, screen } })),
+            onStream: (identity, name, stream, screen) => setPeers((prev) => (!prev[identity] && !stream && !screen ? prev : { ...prev, [identity]: peerInfo.withMedia(identity, prev[identity], name, { stream, screen }) })),
             onLeft: (identity) => setPeers((prev) => { if (!prev[identity]) return prev; const next = { ...prev }; delete next[identity]; return next }),
             onState: (state, info) => {
               if (state === 'connected') wasConnected = true
@@ -968,6 +970,7 @@ export default function Call() {
         if (!isMobile()) setBoardId((current) => current ?? board.id)
       })
       socket.on('user-joined', ({ id: peerId, name, userId }) => {
+        peerInfo.set(peerId, { name, muted: false, userId })
         setPeers((prev) => ({ ...prev, [peerId]: { name, stream: null, muted: false, userId } }))
         // A student arriving in a call with no board yet brings their board up.
         if (isStaffRef.current && userId) {
@@ -978,9 +981,11 @@ export default function Call() {
         if (screenStreamRef.current) socket.emit('screen-share-start')
       })
       socket.on('mic:state', ({ from, muted, denoised }) => {
+        peerInfo.patch(from, { muted, denoised })
         setPeers((prev) => (prev[from] ? { ...prev, [from]: { ...prev[from], muted, denoised } } : prev))
       })
       socket.on('user-left', (peerId) => {
+        peerInfo.forget(peerId)
         connectionsRef.current[peerId]?.close()
         delete connectionsRef.current[peerId]
         setPeers((prev) => { const next = { ...prev }; delete next[peerId]; return next })
@@ -999,9 +1004,11 @@ export default function Call() {
         setError('You joined this call again from another tab or device, so it was closed here.')
       })
       socket.on('screen-share-started', ({ from }) => {
+        peerInfo.patch(from, { sharing: true })
         setPeers((prev) => (prev[from] ? { ...prev, [from]: { ...prev[from], sharing: true } } : prev))
       })
       socket.on('screen-share-stopped', ({ from }) => {
+        peerInfo.patch(from, { sharing: false })
         setPeers((prev) => (prev[from] ? { ...prev, [from]: { ...prev[from], sharing: false } } : prev))
       })
       socket.on('chat:message', (message) => {
@@ -1032,6 +1039,7 @@ export default function Call() {
           sfuRef.current?.leave(); sfuRef.current = null
           Object.values(connectionsRef.current).forEach((pc) => pc.close())
           connectionsRef.current = {}
+          peerInfo.clear()
           setPeers({})
           // boards was only ever fetched once, at mount — a board assigned
           // or reshared from another tab/session while this one sat through
@@ -1051,7 +1059,9 @@ export default function Call() {
           sfuModeRef.current = Boolean(response.sfu)
           setPoll(response.poll ?? null)
           for (const peer of response.peers) {
-            setPeers((prev) => ({ ...prev, [peer.id]: { name: peer.name, stream: prev[peer.id]?.stream ?? null, muted: Boolean(peer.muted), denoised: peer.denoised, sharing: Boolean(peer.sharing), userId: peer.userId } }))
+            const info = { name: peer.name, muted: Boolean(peer.muted), denoised: peer.denoised, sharing: Boolean(peer.sharing), userId: peer.userId }
+            peerInfo.set(peer.id, info)
+            setPeers((prev) => ({ ...prev, [peer.id]: { ...info, stream: prev[peer.id]?.stream ?? null } }))
             if (response.sfu) continue
             const pc = createConnection(peer.id, peer.name)
             const offer = await pc.createOffer()
